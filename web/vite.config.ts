@@ -4,7 +4,7 @@ import { build } from "rolldown";
 import { defineConfig, type Connect } from "vite";
 
 const DATA = ["polar.json", "chart.json", "chart.bin.gz"];
-const LICENSES = [["MapLibre GL JS", "maplibre-gl/LICENSE.txt"], ["suncalc", "suncalc/LICENSE"], ["Anthropic SDK", "@anthropic-ai/sdk/LICENSE"]];
+const LICENSES = [["MapLibre GL JS", "maplibre-gl/LICENSE.txt"], ["suncalc", "suncalc/LICENSE"]];
 const here = (p: string) => resolve(import.meta.dirname, p);
 
 // data/ gehört auch zu den Rust-Prüfungen und liegt darum nicht in public/
@@ -32,7 +32,7 @@ export default defineConfig({
       name: "toern",
       async closeBundle() {
         if (!existsSync(here("dist/index.html"))) return;
-        await build({ input: here("src/toern.ts"), platform: "node", external: [/^node:/, "@anthropic-ai/sdk"], output: { file: here("dist/toern.mjs"), format: "esm" } });
+        await build({ input: here("src/toern.ts"), platform: "node", external: /^node:/, output: { file: here("dist/toern.mjs"), format: "esm" } });
         copyFileSync(here("src/pkg/router_bg.wasm"), here("dist/toern.wasm"));
       },
     },

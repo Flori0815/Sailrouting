@@ -70,7 +70,7 @@ async function start(settings: Settings, proposed: (p: Proposal, plan: Plan, tri
 
 async function main([name, json = "{}", limits = "{}"]: string[]) {
   if (!name) {
-    console.log(`${BOAT.replace("Du arbeitest in ihrem Törnplaner.", "Du rechnest mit ihrem Törnplaner.")}\n\n${PORTS}\n\nWerkzeuge, Aufruf: node toern.mjs <name> '<json>' ['<grenzen als json>']`);
+    console.log(`${BOAT}\n\n${PORTS}\n\nWerkzeuge, Aufruf: node toern.mjs <name> '<json>' ['<grenzen als json>']`);
     for (const t of TOOLS) console.log(`\n${t.name}: ${t.description}\n${JSON.stringify(t.schema)}`);
     return console.log(`\nGrenzen, wenn die Crew andere nennt, zum Beispiel '{"maxWind":20}'. Voreinstellung:\n${JSON.stringify(DEFAULTS)}`);
   }

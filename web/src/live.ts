@@ -1,4 +1,5 @@
 /** Fahrt: Lage vom Bordserver, Instrumente, AIS, Alarme */
+import { expert } from "./expert.ts";
 import { Popup } from "maplibre-gl";
 import type { Client } from "./client.ts";
 import { $, attempt, button, make, renew } from "./dom.ts";
@@ -190,14 +191,14 @@ export function startLive({ sheet, client, settings, active, explain }: Host) {
           make("p", {}, "Am Ziel ", make("b", { textContent: s.arrival ? at(s.arrival) : "–" }), `, noch ${miles(s.rest)}${s.arrival && last ? `, ${duration(s.arrival - last.time)}` : ""}`),
         )
       : "";
-    const advice = target?.sail ? make("p", { className: "advice" }, "Segel: ", make("b", { textContent: SAILS[target.sail]?.name ?? target.sail }), make("br"), `Polare ${number(target.speed, 1)} kn, Lage ${number(target.heel)}°${good !== null ? `, ihr fahrt ${good}\u00a0%` : ""}`) : "";
+    const advice = target?.sail ? make("p", { className: "advice" }, "Segel: ", make("b", { textContent: SAILS[target.sail]?.name ?? target.sail }), ...(expert() ? [make("br"), `Polare ${number(target.speed, 1)} kn, Lage ${number(target.heel)}°${good !== null ? `, ihr fahrt ${good}\u00a0%` : ""}`] : [])) : "";
     renew(
       $("live"),
       ...(next ? [next] : []),
       rose(v?.awa ?? null, v?.aws ?? null, v?.twa ?? null),
       make("div", { className: "gauges" }, ...first, ...(more ? rest : [])),
       ...(advice ? [advice] : []),
-      make("div", { className: "row" }, button(more ? "Weniger Werte" : "Mehr Werte", () => ((more = !more), draw())), ...(s ? [] : [button("Törn planen", () => document.querySelector<HTMLButtonElement>("#rail [data-go=plan]")!.click())])),
+      make("div", { className: "row" }, ...(expert() ? [button(more ? "Weniger Werte" : "Mehr Werte", () => ((more = !more), draw()))] : []), ...(s ? [] : [button("Törn planen", () => document.querySelector<HTMLButtonElement>("#rail [data-go=plan]")!.click())])),
       actions(),
     );
   }
@@ -308,6 +309,11 @@ export function startLive({ sheet, client, settings, active, explain }: Host) {
   return {
     sensors: () => last?.sensors ?? {},
     here: () => last?.values.pos ?? null,
+    simplify() {
+      if (!expert()) [more, courseUp] = [false, false];
+      mark();
+      draw();
+    },
     toggle(on: boolean) {
       if (on) {
         if (last?.values.pos && map.getZoom() < 9) map.jumpTo({ zoom: 13, center: spot(last.values.pos) });

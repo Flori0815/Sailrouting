@@ -3,8 +3,7 @@ import { test } from "node:test";
 import { bearing, departures, duration, gpx, legs, moment, oneOff, SAILS } from "../src/plan.ts";
 import { flatten, invent, SCENARIO, windAt } from "../src/weather.ts";
 import { readFileSync } from "node:fs";
-import { createServer } from "node:http";
-import { answer, connect, converse, letter, models, places, stamp, TOOLS } from "../src/pilot.ts";
+import { places, run, stamp } from "../src/pilot.ts";
 import { fromLink, toLink } from "../src/link.ts";
 import { digest, origins } from "../src/origins.ts";
 import { along, areas, passages } from "../src/report.ts";
@@ -196,7 +195,7 @@ test("Altes und erfundenes Wetter fällt auf", () => {
   assert.match(origins({ ...known, system: { ...system, status: { forecast: { ...system.status.forecast, error: "Kein Internet" } } } })[0].now, /Kein Internet/);
 });
 
-// Planungshilfe
+// Vorschläge
 
 const bench = (shown) => ({
   trip: () => trip(voyage(summer, 5)),
@@ -206,83 +205,15 @@ const bench = (shown) => ({
   plan: async (points, t) => voyage(t, 5),
   propose: async (p) => void shown.push(p),
 });
-async function serve(handle) {
-  const seen = [];
-  const server = createServer((req, res) => {
-    let body = "";
-    req.on("data", (d) => (body += d)).on("end", () => {
-      seen.push({ url: req.url, headers: req.headers, body: body && JSON.parse(body) });
-      const [status, out] = handle(seen.length, seen.at(-1));
-      res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(out));
-    });
-  });
-  await new Promise((r) => server.listen(0, "127.0.0.1", r));
-  return { base: `http://127.0.0.1:${server.address().port}`, seen, close: () => server.close() };
-}
-const offer = { title: "Früh los", points: [{ name: "Heiligenhafen" }, { lat: 54.5, lon: 10.3 }], departure: "2026-07-01T10:00+02:00", why: ["Wenig Wind"], risks: ["Wasserstand"] };
-
-test("Claude: Werkzeuge, Fehler zurückmelden, Verlauf nur anhängen", async () => {
-  const thought = { type: "thinking", thinking: "", signature: "abc" };
-  const use = (id, name, input) => ({ type: "tool_use", id, name, input });
-  const message = (stop_reason, ...content) => [200, { id: "m", type: "message", role: "assistant", model: "claude-opus-5-6", content, stop_reason, usage: { input_tokens: 1, output_tokens: 1 } }];
-  const s = await serve((n) => (n === 1 ? message("tool_use", thought, use("a", "weather", { points: [{ name: "Kühlungsborn" }], from: "2026-07-01T08:00+02:00", to: "2026-07-01T11:00+02:00", step_hours: 3 }), use("b", "plan_route", { points: [{ name: "Atlantis" }, { name: "Heiligenhafen" }], departure: "2026-07-01T08:00+02:00" })) : n === 2 ? message("tool_use", use("c", "propose", offer)) : message("end_turn", { type: "text", text: "Fahrt früh." })));
-  const [shown, said] = [[], []];
-  const text = await converse(await connect({ provider: "claude", model: "claude-opus-5-6", base: s.base, key: "k" }), "Wann?", bench(shown), (t) => said.push(t), new AbortController().signal);
-  s.close();
-  assert.equal(text, "Fahrt früh.");
-  assert.equal(shown[0].departure, Date.UTC(2026, 6, 1, 8) / 1000);
-  const [first, second, third] = s.seen.map((r) => r.body);
-  assert.match(s.seen[0].url, /^\/v1\/messages/);
-  assert.equal(s.seen[0].headers.authorization, "Bearer k");
-  assert.equal(first.tools.length, TOOLS.length);
-  assert.deepEqual(second.messages[0], first.messages[0]);
-  assert.deepEqual(second.messages[1].content[0], thought);
-  const [weather, wrong] = second.messages[2].content;
-  // Komponenten sind die Bewegung der Luft: nach Süden, also Nordwind
-  assert.match(weather.content, /Wind aus 000° 10 kn, Böen 14, Wellen 0,8 m/);
-  assert.ok(wrong.is_error && /Atlantis/.test(wrong.content));
-  assert.deepEqual(third.messages.slice(0, 3), second.messages);
-  assert.equal(said.length, 2);
-});
-
-test("Claude: springt ein Ersatzmodell ein, bleiben nur Texte von vorher", async () => {
-  const seam = { type: "fallback", from: { model: "a" }, to: { model: "b" } };
-  const s = await serve((n) => [200, { id: "m", type: "message", role: "assistant", model: "x", stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 }, content: n === 1 ? [{ type: "thinking", thinking: "", signature: "x" }, { type: "text", text: "A" }, { type: "tool_use", id: "z", name: "weather", input: {} }, seam, { type: "text", text: "B" }] : [{ type: "text", text: "C" }] }]);
-  const v = await connect({ provider: "claude", model: "claude-opus-5-6", base: s.base, key: "k" });
-  const { signal } = new AbortController();
-  await v.say("1", signal);
-  await v.say("2", signal);
-  s.close();
-  assert.deepEqual(s.seen[1].body.messages[1].content.map((b) => b.type), ["text", "fallback", "text"]);
-});
-
-test("Gemini: Signaturen gehen unverändert zurück", async () => {
-  const call = { role: "model", parts: [{ functionCall: { name: "propose", args: offer }, thoughtSignature: "sig" }] };
-  const s = await serve((n) => [200, { candidates: [{ finishReason: "STOP", content: n === 1 ? call : { role: "model", parts: [{ text: "denkt", thought: true }, { text: "Gern." }] } }] }]);
+test("Werkzeuge für Claude Code: Einheiten, Häfen, Vorschlag", async () => {
   const shown = [];
-  const text = await converse(await connect({ provider: "gemini", model: "gemini-pro-latest", base: s.base, key: "k" }), "Wann?", bench(shown), () => {}, new AbortController().signal);
-  s.close();
-  assert.equal(text, "Gern.");
-  assert.equal(shown.length, 1);
-  assert.equal(s.seen[0].url, "/v1beta/models/gemini-pro-latest:generateContent");
-  assert.equal(s.seen[0].headers["x-goog-api-key"], "k");
-  assert.deepEqual(s.seen[1].body.contents[1], call);
-  assert.equal(s.seen[1].body.contents[2].parts[0].functionResponse.name, "propose");
-});
-
-test("Falscher Schlüssel wird verständlich gemeldet", async () => {
-  const s = await serve(() => [401, { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }]);
-  for (const provider of ["claude", "gemini"]) await assert.rejects(models({ provider, model: "", base: s.base, key: "k" }), /Der Schlüssel stimmt nicht/);
-  s.close();
-});
-
-test("Ohne Schlüssel: Auftrag hinaus, Antwort herein", async () => {
-  const t = await letter(bench([]), "Nach Marstal");
-  assert.match(t, /Wunsch der Crew: Nach Marstal/);
-  assert.match(t, /Wind aus 000° 10 kn/);
-  const p = answer(`Gern {so}:\n\`\`\`json\n${JSON.stringify(offer, null, 1)}\n\`\`\`\nGute Fahrt!`);
-  assert.equal(p.points[0].name, "Heiligenhafen");
-  assert.throws(() => answer("Leider nicht"), /kein Vorschlag/);
+  const call = (name, input) => run(bench(shown), name, input, () => {});
+  const out = await call("weather", { points: [{ name: "Kühlungsborn" }], from: "2026-07-01T08:00+02:00", to: "2026-07-01T11:00+02:00", step_hours: 3 });
+  // Komponenten sind die Bewegung der Luft: nach Süden, also Nordwind
+  assert.match(out["Kühlungsborn"][0], /Wind aus 000° 10 kn, Böen 14, Wellen 0,8 m/);
+  await assert.rejects(call("plan_route", { points: [{ name: "Atlantis" }, { name: "Marstal" }], departure: "2026-07-01T08:00+02:00" }), /Atlantis/);
+  await call("propose", { title: "Früh los", points: [{ name: "Heiligenhafen" }, { lat: 54.5, lon: 10.3 }], departure: "2026-07-01T10:00+02:00", why: [], risks: [] });
+  assert.equal(shown[0].departure, Date.UTC(2026, 6, 1, 8) / 1000);
   assert.throws(() => places([{ lat: 40, lon: 5 }, { name: "Marstal" }], 2, 12), /außerhalb/);
   assert.equal(Date.parse(stamp(summer)) / 1000, summer);
 });

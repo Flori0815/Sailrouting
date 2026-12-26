@@ -22,7 +22,7 @@
       <ul id="alarms" class="board-only" aria-live="assertive"></ul>
       <div id="tools">
         <button type="button" id="follow" aria-pressed="true">Boot</button>
-        <button type="button" id="course-up" aria-pressed="false">Kurs oben</button>
+        <button type="button" id="course-up" class="expert-only" aria-pressed="false">Kurs oben</button>
         <button type="button" id="mob">MOB</button>
       </div>
       <p id="invented" hidden>Erfundenes Wetter</p>
@@ -31,21 +31,21 @@
     <aside id="panel">
       <div id="live" data-view="drive"></div>
       <div data-view="plan">
+      <section id="offer" hidden></section>
+
       <section aria-labelledby="h-route">
         <h1 id="h-route">Wohin soll es gehen?</h1>
         <p id="status" role="status">Karte und Vorhersage werden geladen …</p>
         <ol id="points"></ol>
         <label class="field" for="departure">Ablegen <input id="departure" type="datetime-local" step="900" /></label>
         <p id="hint" class="hint" hidden></p>
-        <div class="row">
+        <div class="row expert-only">
           <button id="add" type="button">Zwischenpunkt</button>
           <button id="turn" type="button">Umkehren</button>
         </div>
       </section>
 
       <section id="result" aria-live="polite" hidden></section>
-
-      <section id="ask" aria-labelledby="h-ask"></section>
 
       <section aria-labelledby="h-compare" id="compare" hidden>
         <h2 id="h-compare">Wann ablegen?</h2>
@@ -54,7 +54,7 @@
         <ol id="departures" tabindex="0" aria-label="Abfahrten"></ol>
       </section>
 
-      <details id="table" hidden></details>
+      <details id="table" class="expert-only" hidden></details>
 
       <details id="saved-box">
         <summary>Gespeicherte Routen</summary>
@@ -62,22 +62,24 @@
         <ul id="saved"></ul>
       </details>
 
-      <details id="settings">
+      <details id="settings" class="expert-only">
         <summary>Unsere Grenzen, Segel, Motor</summary>
         <form id="form"></form>
       </details>
 
-      <details id="fences">
+      <details id="fences" class="expert-only">
         <summary>Gebiete sperren</summary>
         <p class="hint">Durch eine Sperrfläche plant der Router nicht.</p>
         <div class="row"><button id="zone" type="button">Sperrfläche zeichnen</button></div>
         <div id="zones" class="row"></div>
       </details>
 
-      <details id="expert">
+      <details id="invent" class="expert-only">
         <summary>Wetter erfinden, zum Üben</summary>
         <div id="play"></div>
       </details>
+
+      <div id="mode"></div>
 
       <footer>
         <p><strong>Nicht zur Navigation.</strong> Die Route ist ein Vorschlag aus Vorhersage und Rechenmodell. Betonnung, Verkehrstrennungsgebiete, Schutzzeiten und Wasserstand kennt sie nicht.</p>
@@ -87,7 +89,7 @@
       <div id="brief" data-view="brief"></div>
       <div data-view="log">
         <h1>Logbuch</h1>
-        <p id="log-off">Das Logbuch liegt in deinem privaten Repo. Unter „Boot“ verbindest du diese Seite damit.</p>
+        <p id="log-off">Das Logbuch liegt in deinem privaten Repo. Unter „Boot“ verbindest du diese Seite damit, im Expertenmodus.</p>
         <div id="log-on" hidden>
           <div class="row"><input id="log-text" type="text" placeholder="Was ist passiert?" aria-label="Freier Eintrag" /><button id="log-add" type="button" class="main">Eintragen</button></div>
           <div id="log-ask" hidden></div>

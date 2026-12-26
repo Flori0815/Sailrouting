@@ -51,6 +51,11 @@ async function desktop() {
   assert.match(await page.locator("#sheet details[open]").innerText(), /DWD und BSH.*GitHub, alle 3 h.*Deutscher Wetterdienst, ICON-D2.*Rechenlauf/s);
   await picture(page, "herkunft");
   await page.click("#sheet >> text=Schließen");
+  // Erste Ebene: nur das Nötige, dann der Expertenmodus
+  for (const id of ["#add", "#settings", "#fences", "#invent", "#table", "#layers"]) assert.equal(await page.locator(id).isVisible(), false, id);
+  assert.equal(await page.locator("input[type=password], textarea").count(), 0);
+  await picture(page, "einfach");
+  await page.locator("#mode label").click();
   await page.click("#table summary");
   assert.ok((await page.locator("#table tbody tr").count()) > 2);
   assert.equal(await page.locator("#rail [data-go=drive]").isVisible(), false, "Fahrt gibt es nur an Bord");
@@ -132,7 +137,7 @@ async function desktop() {
   say("Abfahrten");
   // Erfundenes Wetter einschalten, ändern und wieder verlassen
   const settled = (text) => page.waitForFunction((t) => document.querySelector("#gauges")?.textContent.includes(t) && document.querySelector("#result")?.textContent.includes("Ankunft"), text, { timeout: 30_000 });
-  await page.click("#expert summary");
+  await page.click("#invent summary");
   await page.click("text=Erfundenes Wetter einschalten");
   await settled("270° 14 kn");
   assert.ok(await page.locator("#invented").isVisible());
@@ -141,11 +146,13 @@ async function desktop() {
   await settled("090° 14 kn");
   await page.getByLabel("Wetterlage").selectOption({ label: "Tief zieht durch" });
   await page.waitForFunction(() => !document.querySelector("#gauges").textContent.includes("090° 14 kn") && document.querySelector("#result").textContent.includes("Ankunft"), null, { timeout: 30_000 });
-  await page.locator("#expert").scrollIntoViewIfNeeded();
+  await page.locator("#invent").scrollIntoViewIfNeeded();
   await picture(page, "erfunden");
-  await page.click("text=Zurück zur echten Vorhersage");
+  // Ohne Expertenmodus bleibt nichts an, was man dann nicht mehr abschalten könnte
+  await page.locator("#mode label").click();
   await page.waitForFunction(() => !document.querySelector("#status").textContent && document.querySelector("#result").textContent.includes("Ankunft"), null, { timeout: 30_000 });
   assert.equal(await page.locator("#invented").isVisible(), false);
+  assert.match(await page.textContent("#result .custom"), /einer Sperrfläche/);
   assert.deepEqual(errors, []);
   await context.close();
 }
@@ -160,57 +167,14 @@ async function phone() {
   }
   if (shots) {
     await page.locator("#result").scrollIntoViewIfNeeded();
-    await page.locator("#table").scrollIntoViewIfNeeded();
+    await page.locator("#compare").scrollIntoViewIfNeeded();
     await picture(page, "handy-plan");
   }
   assert.deepEqual(errors, []);
   await context.close();
 }
 
-/** Planungshilfe auf der Homepage mit einem nachgestellten Claude, dazu der Weg ohne Schlüssel */
-async function helped() {
-  const { page, errors, context } = await open({ viewport: { width: 1360, height: 860 }, permissions: ["clipboard-read", "clipboard-write"] });
-  const offer = (name) => ({ title: "Kurz nach Osten", points: [{ name: "Schilksee" }, { name }], departure: new Date(Date.now() + 3_600_000).toISOString(), why: ["Kurzer Schlag"], risks: ["Wasserstand"] });
-  await page.getByRole("button", { name: "Planen lassen" }).click();
-  await page.click("#ask >> text=Auftrag kopieren");
-  await page.waitForFunction(() => document.getElementById("toast").textContent.startsWith("Kopiert"));
-  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /Vorhersage: [\s\S]*Wind aus \d{3}°/);
-  await page.getByLabel("Antwort von Claude").fill("Gern:\n" + JSON.stringify(offer("Heiligenhafen")));
-  await page.click("text=Vorschlag ansehen");
-  await page.waitForSelector(".proposal .verdict", { timeout: 30_000 });
-
-  const asked = [];
-  await page.route("https://api.anthropic.com/**", (route) => {
-    const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
-    const request = route.request();
-    if (request.method() === "OPTIONS") return route.fulfill({ status: 200, headers });
-    const send = (status, body) => route.fulfill({ status, headers, contentType: "application/json", body: JSON.stringify(body) });
-    if (request.headers().authorization !== "Bearer geheim") return send(401, { type: "error", error: { type: "authentication_error", message: "invalid" } });
-    if (request.url().includes("/v1/models")) return send(200, { data: [{ type: "model", id: "claude-opus-5-6", display_name: "Claude Opus 5.6" }], has_more: false });
-    asked.push(request.postDataJSON());
-    const content = asked.length === 1 ? [{ type: "tool_use", id: "a", name: "propose", input: offer("Orth") }] : [{ type: "text", text: "Orth passt gut." }];
-    return send(200, { id: "m", type: "message", role: "assistant", model: "claude-opus-5-6", content, stop_reason: asked.length === 1 ? "tool_use" : "end_turn", usage: { input_tokens: 1, output_tokens: 1 } });
-  });
-  for (const [key, text] of [["falsch", "Der Schlüssel stimmt nicht"], ["geheim", "Mit Claude verbunden"]]) {
-    await page.locator("#ask input[type=password]").fill(key);
-    await page.click("#ask >> text=Verbinden");
-    await page.waitForFunction((t) => document.getElementById("toast").textContent === t, text);
-  }
-  await page.waitForFunction(() => document.getElementById("ask-with").textContent === "Mit Claude");
-  await page.getByLabel("Wunsch für den Törn").fill("Morgen <b>kurz</b> raus");
-  await page.getByRole("button", { name: "Planen lassen" }).click();
-  await page.waitForFunction(() => document.querySelector(".said").textContent === "Orth passt gut.", null, { timeout: 30_000 });
-  assert.match(asked[0].messages[0].content, /Morgen <b>kurz<\/b> raus/);
-  assert.match(await page.textContent(".proposal"), /Schilksee → Orth.*sm, Wind bis/);
-  await page.locator(".proposal").scrollIntoViewIfNeeded();
-  await picture(page, "hilfe");
-  await page.click(".proposal >> text=Übernehmen");
-  await page.waitForFunction(() => document.querySelectorAll("#points select")[1].selectedOptions[0].textContent === "Orth");
-  assert.deepEqual(errors.filter((e) => !/401/.test(e)), []);
-  await context.close();
-}
-
-/** Der Weg ohne Schlüssel in Claude Code: gebauter Planer im Terminal, sein Link öffnet den Vorschlag */
+/** Der Weg über Claude Code: gebauter Planer im Terminal, sein Link öffnet den Vorschlag */
 async function linked() {
   const dist = resolve(import.meta.dirname, "../dist");
   const tool = async (...args) => JSON.parse((await curl(process.execPath, [`${dist}/toern.mjs`, ...args], { env: { ...process.env, TOERN_BASE: process.env.BASE ?? dist } })).stdout);
@@ -224,11 +188,11 @@ async function linked() {
 
   const { page, errors, context } = await open({ viewport: { width: 1360, height: 860 } });
   await page.goto(base + new URL(got.link).hash);
-  await page.waitForSelector(".proposal .verdict", { timeout: 30_000 });
-  assert.equal(await page.textContent(".proposal h3"), "Nach Örth <b>");
+  await page.waitForSelector("#offer .verdict", { timeout: 30_000 });
+  assert.equal(await page.textContent("#offer h2"), "Nach Örth <b>");
   assert.equal(new URL(page.url()).hash, "");
   await picture(page, "link");
-  await page.click(".proposal >> text=Übernehmen");
+  await page.click("#offer >> text=Übernehmen");
   await page.waitForFunction(() => document.querySelectorAll("#points select")[1].selectedOptions[0].textContent === "Orth");
   await page.goto(`${base}#toern=kaputtkaputt`);
   await page.waitForFunction(() => document.getElementById("toast").textContent.includes("keinen lesbaren Vorschlag"));
@@ -237,7 +201,7 @@ async function linked() {
 }
 
 try {
-  await Promise.all([desktop(), phone(), helped(), linked()]);
+  await Promise.all([desktop(), phone(), linked()]);
   console.log("Seite in Ordnung");
 } finally {
   await browser.close();
