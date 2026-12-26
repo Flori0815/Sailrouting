@@ -56,11 +56,17 @@ body[data-view="brief"] #chart { visibility: hidden; }
 #simulation[hidden] { display: none; }
 #simulation b { flex: 1 1 200px; }
 #simulation button { min-height: 40px; background: #fff; color: #2a1d00; border: 0; }
-#key img { display: block; width: 100%; max-width: 260px; margin: 12px 0; image-rendering: pixelated; }
+.qr { display: block; width: 100%; max-width: 260px; margin: 12px 0; image-rendering: pixelated; }
+#share { display: flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 12px; margin: 4px 0; font-size: 13.5px; }
+#share svg { width: 19px; height: 19px; }
+.codes { display: flex; flex-wrap: wrap; gap: 0 28px; }
+.codes section { flex: 1 1 230px; }
+.codes section:only-child { text-align: center; }
+.codes section:only-child .qr { margin: 0 auto; }
 .recordings { max-height: 320px; overflow-y: auto; }
 .recordings li { display: flex; align-items: center; gap: 8px; }
 .recordings li > span { flex: 1; }
-#origins { display: flex; gap: 14px; align-items: center; min-height: 40px; border: 0; padding: 0 8px; white-space: nowrap; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+#origins { display: flex; gap: 14px; align-items: center; min-height: 40px; border: 0; padding: 0 8px; margin-left: auto; white-space: nowrap; font-size: 13.5px; font-variant-numeric: tabular-nums; }
 #origins small { color: var(--soft); font-size: inherit; margin-right: 5px; }
 .dot { display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; background: var(--good); }
 .dot.old { background: none; border: 3px solid #c77700; border-radius: 50%; }
@@ -333,6 +339,8 @@ summary { cursor: pointer; font-weight: 600; }
   body[data-view="brief"] #chart, body[data-view="log"] #chart, body[data-view="setup"] #chart { position: fixed; visibility: hidden; width: 100%; height: 46dvh; z-index: -1; }
   #top { position: sticky; top: 0; z-index: 4; }
   #origins { gap: 10px; font-size: 12.5px; }
+  #share { padding: 0 10px; }
+  #share span, .board #share { display: none; }
   #origins > .good:not(:first-child) { display: none; }
   #brief { padding: 14px; }
   #brief > header { grid-template-columns: 1fr; }

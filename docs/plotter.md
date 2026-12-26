@@ -30,6 +30,8 @@ Fünf Ansichten, in der Reihenfolge eines Törns, an Bord und auf der Homepage g
 | **Logbuch** | Eintragen und nachlesen |
 | **Boot** | Herkunft aller Daten, Expertenmodus |
 
+**Aufs Handy:** Der Knopf oben rechts zeigt QR-Codes für die Crew: einen zum Router auf der Homepage, an Bord dazu einen zum Plotter im WLAN des Boots.
+
 Oben rechts steht immer, wie alt Wetter, GPS und Karte sind. Antippen zeigt zu jeder Angabe Urheber, Weg, Alter und Grenzen. In „Fahrt“ geht das auch mit einem Tipp auf den Wert.
 
 **Expertenmodus:** Schalter unten in „Planen“ und in „Boot“, je Gerät gemerkt. Er zeigt zusätzlich Zwischenpunkte, eigene Grenzen, Sperrflächen, Wetterebenen, Isochronen, alle Messwerte, Polare, GPX, erfundenes Wetter und die ganze Einrichtung. Eigene Grenzen und Sperrflächen gelten auch ohne ihn weiter; dann steht es beim Ergebnis dabei.

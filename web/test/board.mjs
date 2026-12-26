@@ -142,6 +142,15 @@ async function onBoard() {
   assert.equal((await get("config")).limits.depth, 20);
   await picture(page, "mehr");
 
+  // QR-Codes für die Crew: der Router im Netz und der Plotter im WLAN
+  await page.click("#share");
+  await page.waitForFunction(() => [...document.querySelectorAll("#sheet .qr")].filter((i) => i.naturalWidth > 100).length === 2);
+  const links = await page.locator("#sheet .codes a").evaluateAll((l) => l.map((a) => a.href));
+  assert.equal(links[0], "https://flori0815.github.io/Sailrouting/");
+  assert.match(links[1], /^http:\/\/[\d.]+:8097\/$/);
+  await picture(page, "crew");
+  await page.click("#sheet >> text=Schließen");
+
   // Der Schlüssel für GitHub kommt über einen QR-Code aufs Handy
   await page.locator("#setup summary", { hasText: "Logbuch und Abgleich" }).click();
   await page.getByLabel("Repo für das Logbuch").fill("git@github.com:boot/log.git");
@@ -238,6 +247,15 @@ async function synced() {
       return send(200, {});
     });
   });
+  await page.click("#share");
+  await page.waitForFunction(() => document.querySelector("#sheet .qr")?.naturalWidth > 100);
+  assert.deepEqual(await page.locator("#sheet .codes a").evaluateAll((l) => l.map((a) => a.href)), [page.url().split("#")[0]]);
+  await picture(page, "crew-homepage");
+  await page.click("#sheet >> text=Schließen");
+  await page.setViewportSize({ width: 390, height: 780 });
+  assert.ok((await page.locator("#top").boundingBox()).height < 60, "Leiste bleibt einzeilig");
+  await picture(page, "leiste-handy");
+  await page.setViewportSize({ width: 1280, height: 720 });
   await view(page, "setup");
   await page.locator("#setup .expert-switch").click();
   await page.getByLabel("Privates Repo").fill("boot/log");
