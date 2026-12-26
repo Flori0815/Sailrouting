@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
     paths: ["bord/**", "router/**", "web/**", "data/**", ".github/workflows/release.yml", ".github/actions/**"]
+  # Neuer Stand im SailSim? Der liegt in einem anderen Repo und löst hier nichts aus
+  schedule:
+    - cron: "40 3 * * *"
   workflow_dispatch:
 
 permissions:
@@ -11,8 +14,56 @@ permissions:
 
 concurrency: release
 
+env:
+  # Aus diesem Zweig kommt auch die öffentliche Seite des SailSim
+  SAILSIM: Flori0815/SailSim
+  SAILSIM_BRANCH: claude/zen-carson-eezyog
+
 jobs:
+  stand:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      sailsim: ${{ steps.vergleich.outputs.sailsim }}
+      bauen: ${{ steps.vergleich.outputs.bauen }}
+    steps:
+      - id: vergleich
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          new=$(gh api "repos/$SAILSIM/commits/$SAILSIM_BRANCH" --jq .sha)
+          old=$(gh release download --repo "$GITHUB_REPOSITORY" --pattern version.json --output - | jq -r '.sailsim // ""' || true)
+          echo "sailsim=$new" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" != schedule ] || [ "$new" != "$old" ]; then echo "bauen=ja" >> "$GITHUB_OUTPUT"; fi
+
+  sailsim:
+    needs: stand
+    if: needs.stand.outputs.bauen
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.SAILSIM }}
+          ref: ${{ needs.stand.outputs.sailsim }}
+      - run: rustup target add wasm32-unknown-unknown
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/wasm-bindgen
+          key: wasm-bindgen-sailsim-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - run: scripts/build_wasm.sh
+      - run: npm ci && npm run build
+        working-directory: web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sailsim
+          path: web/dist
+
   seite:
+    needs: stand
+    if: needs.stand.outputs.bauen
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -25,6 +76,8 @@ jobs:
           path: web/dist
 
   server:
+    needs: stand
+    if: needs.stand.outputs.bauen
     runs-on: ubuntu-24.04-arm
     permissions:
       contents: read
@@ -40,11 +93,12 @@ jobs:
           path: bord/target/release/bord
 
   release:
-    needs: [seite, server]
+    needs: [stand, sailsim, seite, server]
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      SAILSIM_SHA: ${{ needs.stand.outputs.sailsim }}
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -52,8 +106,8 @@ jobs:
       - run: |
           version=$(date -u +%Y.%m.%d-%H%M)
           file=obrigado-bord-arm64.tar.gz
-          mkdir paket && mv teile/web paket/web && mv teile/bord/bord paket/bord && chmod 755 paket/bord
+          mkdir paket && mv teile/web paket/web && mv teile/sailsim paket/web/sailsim && mv teile/bord/bord paket/bord && chmod 755 paket/bord
           tar -czf "$file" -C paket .
-          jq -n --arg v "$version" --arg f "$file" --arg s "$(sha256sum "$file" | cut -d' ' -f1)" '{version: $v, file: $f, sha256: $s}' > version.json
+          jq -n --arg v "$version" --arg f "$file" --arg s "$(sha256sum "$file" | cut -d' ' -f1)" --arg sim "$SAILSIM_SHA" '{version: $v, file: $f, sha256: $s, sailsim: $sim}' > version.json
           gh release create "v$version" "$file" version.json --target "$GITHUB_SHA" --title "Plotter $version" --notes "Fassung für den Raspberry Pi an Bord, holt sich der Pi von selbst."
           gh release list --limit 100 --json tagName --jq '.[5:][].tagName' | while read -r old; do gh release delete "$old" --yes --cleanup-tag; done

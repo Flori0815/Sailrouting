@@ -180,6 +180,40 @@ async fn server_with_demo() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn sailsim_without_internet() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("quelle");
+    fs::create_dir_all(source.join("orc")).unwrap();
+    // Die letzte Tabelle fehlt noch: als wäre die Verbindung abgerissen
+    let (last, first) = bord::feeds::ORC_FILES.split_last().unwrap();
+    first.iter().for_each(|f| fs::write(source.join(f), format!("Tabelle {f}")).unwrap());
+    let base = serve(Router::new().fallback_service(ServeDir::new(&source))).await;
+    let (data, web) = (dir.path().join("data"), dir.path().join("web"));
+    fs::create_dir_all(web.join("sailsim")).unwrap();
+    fs::create_dir_all(data.join("orc")).unwrap();
+    fs::write(web.join("index.html"), "Plotter").unwrap();
+    fs::write(web.join("sailsim/index.html"), "SailSim").unwrap();
+    // Schon da: wird nicht noch einmal geholt
+    fs::write(data.join("orc/main.dat"), "von früher").unwrap();
+    let http = bord::feeds::client();
+    assert!(bord::feeds::orc(&http, &base, &data.join("orc")).await.is_err());
+    fs::write(source.join(last), "zuletzt").unwrap();
+    bord::feeds::orc(&http, &base, &data.join("orc")).await.unwrap();
+
+    let at = serve(routes(App::new(data, web, String::new()).unwrap())).await;
+    let get = async |p: &str| {
+        let r = http.get(format!("{at}{p}")).send().await.unwrap();
+        (r.status().as_u16(), r.text().await.unwrap())
+    };
+    assert_eq!(get("/sailsim/").await, (200, "SailSim".into()));
+    assert_eq!(get("/sailsim/orc/main.dat").await, (200, "von früher".into()));
+    assert_eq!(get("/sailsim/orc/jib.dat").await, (200, "Tabelle orc/jib.dat".into()));
+    assert_eq!(get("/sailsim/orc/ORCi_Drag_Surfaces.csv").await, (200, "zuletzt".into()));
+    // Fehlendes darf nicht als Startseite ankommen, sonst liest der SailSim sie als Tabelle
+    assert_eq!((get("/sailsim/orc/fehlt.dat").await.0, get("/sailsim/fehlt.js").await.0), (404, 404));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn update_falls_back() {
     let dir = tempfile::tempdir().unwrap();
     let (root, releases) = (dir.path().join("opt"), dir.path().join("releases"));
