@@ -93,9 +93,39 @@ async function desktop() {
   await page.waitForFunction(() => document.querySelector("#result")?.textContent?.includes("Ankunft"), null, { timeout: 60_000 });
   say("Fläche");
   await page.click("#compare-go");
-  await page.waitForFunction(() => document.querySelectorAll("#departures li").length >= 3, null, { timeout: 60_000 });
+  const began = performance.now();
+  await page.waitForFunction(() => document.querySelectorAll("#departures button").length >= 3, null, { timeout: 60_000 });
+  // Schon beim Rechnen lässt sich blättern
+  await page.waitForFunction(() => { const l = document.getElementById("departures"); l.scrollTop = 40; return l.scrollTop === 40; }, null, { timeout: 60_000 });
+  await page.waitForFunction(() => document.getElementById("compare-go").textContent === "Neu vergleichen", null, { timeout: 120_000 });
+  assert.equal(await page.evaluate(() => document.getElementById("departures").scrollTop), 40, "Die Liste springt beim Rechnen");
+  const times = await page.locator("#departures button").evaluateAll((l) => l.map((b) => Number(b.dataset.time)));
+  console.log(`${times.length} Abfahrten in ${((performance.now() - began) / 1000).toFixed(0)} s`);
+  assert.ok(times.length > 10 && times.every((t, i) => t % 1800 === 0 && (!i || t - times[i - 1] === 1800)), "Nicht alle 30 min");
+  await page.click("#best");
+  await page.locator("#departures button.best").click();
+  await page.waitForFunction(() => document.querySelector("#result")?.textContent?.includes("Ankunft"), null, { timeout: 60_000 });
+  assert.equal(await page.locator("#departures button[aria-pressed=true].best").count(), 1);
   await page.locator("#compare").scrollIntoViewIfNeeded();
   await picture(page, "abfahrten");
+
+  say("Abfahrten");
+  // Erfundenes Wetter einschalten, ändern und wieder verlassen
+  const settled = (text) => page.waitForFunction((t) => document.querySelector("#gauges")?.textContent.includes(t) && document.querySelector("#result")?.textContent.includes("Ankunft"), text, { timeout: 30_000 });
+  await page.click("#expert summary");
+  await page.click("text=Erfundenes Wetter einschalten");
+  await settled("270° 14 kn");
+  assert.ok(await page.locator("#invented").isVisible());
+  await page.getByLabel("aus, Grad").fill("90");
+  await page.getByLabel("aus, Grad").blur();
+  await settled("090° 14 kn");
+  await page.getByLabel("Wetterlage").selectOption({ label: "Tief zieht durch" });
+  await page.waitForFunction(() => !document.querySelector("#gauges").textContent.includes("090° 14 kn") && document.querySelector("#result").textContent.includes("Ankunft"), null, { timeout: 30_000 });
+  await page.locator("#expert").scrollIntoViewIfNeeded();
+  await picture(page, "erfunden");
+  await page.click("text=Zurück zur echten Vorhersage");
+  await page.waitForFunction(() => /DWD-Lauf/.test(document.querySelector("#status").textContent) && document.querySelector("#result").textContent.includes("Ankunft"), null, { timeout: 30_000 });
+  assert.equal(await page.locator("#invented").isVisible(), false);
   assert.deepEqual(errors, []);
   await context.close();
 }

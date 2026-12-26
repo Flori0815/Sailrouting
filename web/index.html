@@ -23,6 +23,7 @@
         <button type="button" id="course-up" aria-pressed="false">Kurs oben</button>
         <button type="button" id="mob">MOB</button>
       </div>
+      <p id="invented" hidden>Erfundenes Wetter</p>
       <p id="toast" role="status" hidden></p>
     </main>
     <aside id="panel">
@@ -50,8 +51,9 @@
 
       <section aria-labelledby="h-compare" id="compare" hidden>
         <h2 id="h-compare">Wann ablegen?</h2>
-        <button id="compare-go" type="button">Abfahrten vergleichen</button>
-        <ol id="departures"></ol>
+        <p id="compare-note" class="hint"></p>
+        <div class="row"><button id="compare-go" type="button">Abfahrten vergleichen</button><button id="best" type="button" hidden></button></div>
+        <ol id="departures" tabindex="0" aria-label="Abfahrten"></ol>
       </section>
 
       <section id="table" hidden></section>
@@ -65,6 +67,11 @@
         <summary>Gespeicherte Routen</summary>
         <div class="row"><input id="save-name" type="text" placeholder="Name der Route" aria-label="Name der Route" /><button id="save" type="button">Speichern</button></div>
         <ul id="saved"></ul>
+      </details>
+
+      <details id="expert">
+        <summary>Experten: Wetter erfinden</summary>
+        <div id="play"></div>
       </details>
 
       <footer>

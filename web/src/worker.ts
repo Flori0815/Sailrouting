@@ -1,4 +1,5 @@
 import init, { Router } from "./pkg/router.js";
+import { flatten, invent, type Layer, type Play } from "./weather.ts";
 import type { Answer, ForecastIndex, Job } from "./types.ts";
 
 const base = new URL("../", self.location.href);
@@ -21,20 +22,38 @@ async function unzip(path: string): Promise<Uint8Array> {
 
 const text = async (path: string) => new TextDecoder().decode(await load(path));
 
-async function start(): Promise<Router> {
+async function start(play: Play | null): Promise<Router> {
   const [, polar, meta, chart, index] = await Promise.all([init(), text("data/polar.json"), text("data/chart.json"), unzip("data/chart.bin.gz"), text("forecast/index.json")]);
   const router = new Router(polar, meta, chart);
   const forecast: ForecastIndex = JSON.parse(index);
-  await Promise.all(Object.entries(forecast.grids).map(async ([name, grid]) => router.add(name, JSON.stringify(grid), await unzip(`forecast/${name}.bin.gz`))));
+  const made: Record<string, Layer> = play ? invent(play) : {};
+  if (play) forecast.grids = Object.fromEntries(Object.entries(forecast.grids).filter(([name]) => name.startsWith("current")));
+  await Promise.all(
+    Object.entries(forecast.grids).map(async ([name, grid]) => {
+      let layer: Layer = { meta: grid, data: await unzip(`forecast/${name}.bin.gz`) };
+      if (play && play.current !== "forecast") layer = flatten(play, layer);
+      router.add(name, JSON.stringify(layer.meta), layer.data);
+    }),
+  );
+  for (const [name, { meta, data }] of Object.entries(made)) {
+    router.add(name, JSON.stringify(meta), data);
+    forecast.grids[name] = meta;
+  }
   answer({ kind: "ready", forecast });
   return router;
 }
 
-const router = start();
-router.catch((e) => answer({ kind: "failed", error: String(e?.message ?? e) }));
+// Die erste Nachricht sagt, mit welchem Wetter
+let router: Promise<Router> | null = null;
 
-self.onmessage = async ({ data }: MessageEvent<Job>) => {
+self.onmessage = async ({ data }: MessageEvent<Job | Play | null>) => {
+  if (!router) {
+    router = start(data as Play | null);
+    router.catch((e) => answer({ kind: "failed", error: String(e?.message ?? e) }));
+    return;
+  }
   const r = await router;
+  if (!data || !("id" in data)) return;
   if (data.kind === "field") {
     answer({ id: data.id, kind: "field", values: r.field(data.places, data.time) });
     return;

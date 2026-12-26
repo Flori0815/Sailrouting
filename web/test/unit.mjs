@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bearing, duration, gpx, legs, moment, SAILS } from "../src/plan.ts";
+import { bearing, departures, duration, gpx, legs, moment, SAILS } from "../src/plan.ts";
+import { flatten, invent, SCENARIO, windAt } from "../src/weather.ts";
 import { readFileSync } from "node:fs";
 
 const sample = (over) => ({ pos: { lat: 54, lon: 10 }, time: 0, turn: true, sail: "voll", wind: 10, gust: 14, twa: 45, heading: 90, sog: 6, hs: 0.5, ...over });
@@ -49,4 +50,37 @@ test("Formate", () => {
 test("Jede Segelstellung der Polare hat einen Namen", () => {
   const polar = JSON.parse(readFileSync(new URL("../../data/polar.json", import.meta.url)));
   assert.deepEqual(polar.sails.map((s) => s.id).filter((id) => !SAILS[id]), []);
+});
+
+test("Abfahrten alle 30 min bis zum Ende der Daten", () => {
+  assert.deepEqual(departures(1801, 9000), [3600, 5400, 7200]);
+  assert.deepEqual(departures(3600, 3600), []);
+  assert.deepEqual(departures(9000, 3600), []);
+});
+
+const play = { ...SCENARIO, start: 0, origin: { lat: 54, lon: 10 } };
+test("Erfundene Front: erst der alte, dann der neue Wind, weiter östlich später", () => {
+  const s = { ...play, kind: "front", wind: 10, from: 350, windAfter: 20, fromAfter: 30, after: 6 };
+  assert.deepEqual(windAt(s, 5, s.origin), { speed: 10, from: 350 });
+  assert.deepEqual(windAt(s, 6, s.origin), { speed: 15, from: 10 });
+  assert.deepEqual(windAt(s, 7, s.origin), { speed: 20, from: 30 });
+  assert.equal(windAt(s, 7, { lat: 54, lon: 12 }).speed, 10);
+});
+
+test("Erfundenes Tief im Norden: Wind dreht beim Durchzug rechts, von Süd nach Nordwest", () => {
+  const s = { ...play, kind: "low", wind: 24, after: 10, offset: 100 };
+  const at = (h) => windAt(s, h, s.origin);
+  assert.ok(Math.abs(at(10).speed - 24) < 0.1 && Math.abs(at(10).from - 250) < 0.1);
+  assert.ok(at(0).from > 170 && at(0).from < 200 && at(20).from > 300 && at(20).from < 330);
+});
+
+test("Erfundenes Wetter im Rasterformat", () => {
+  const { wind_near: w, waves_near: v } = invent({ ...play, wind: 14, from: 270, hs: 0.8 });
+  const cells = w.meta.cols * w.meta.rows * w.meta.hours.length;
+  assert.equal(w.data.length, 3 * cells);
+  // Westwind bewegt die Luft nach Osten: 14 kn = 7,2 m/s = 29 Stufen
+  assert.deepEqual([w.data[0], w.data[cells], v.data[0]], [29, 0, 16]);
+  const sea = { meta: { ...w.meta, cols: 2, rows: 1, hours: [0, 1], scale: [-0.025, -0.025], delta: true }, data: Uint8Array.from([5, 0x80, 1, 0, 5, 0x80, 1, 0]) };
+  const flat = flatten({ ...play, current: "steady", drift: 1, set: 180 }, sea);
+  assert.deepEqual([...flat.data], [0, 0x80, 0, 0x80, 256 - 21, 0x80, 256 - 21, 0x80]);
 });

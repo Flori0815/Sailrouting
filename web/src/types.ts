@@ -68,10 +68,23 @@ export interface Plan {
   notes: string[];
 }
 
+/** Beschreibung eines Rasters, siehe router/src/forecast.rs */
+export interface Grid {
+  west: number;
+  south: number;
+  dlon: number;
+  dlat: number;
+  cols: number;
+  rows: number;
+  start: number;
+  hours: number[];
+  scale: number[];
+  delta: boolean;
+}
 export interface ForecastIndex {
   made: number;
   failed: string[];
-  grids: Record<string, { start: number; hours: number[] }>;
+  grids: Record<string, Grid>;
 }
 
 /** Wahrer Wind und Wellen vom Bug aus */

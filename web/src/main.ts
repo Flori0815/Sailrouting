@@ -48,7 +48,7 @@ if (board) {
 }
 
 const client = new Client();
-const glyphs = new Glyphs(sheet.map, (p, t) => client.field(p, t));
+const glyphs = new Glyphs(sheet.map, (p, t) => planner.field(p, t));
 const planner = startPlanner({
   sheet,
   client,

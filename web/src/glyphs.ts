@@ -31,6 +31,11 @@ export class Glyphs {
     void this.draw();
   }
 
+  /** Anderes Wetter zur selben Zeit */
+  refresh() {
+    void this.draw();
+  }
+
   private clear() {
     this.run++;
     this.canvas.width = 0;
@@ -48,8 +53,9 @@ export class Glyphs {
     const from = (v: number) => ((v % step) + step) % step;
     const spots: [number, number][] = [];
     for (let y = from(origin.y); y < high; y += step) for (let x = from(origin.x); x < wide; x += step) spots.push([x, y]);
-    const values = await this.ask(new Float64Array(spots.flatMap((p) => ((q) => [q.lat, q.lng])(map.unproject(p)))), this.time);
-    if (run !== this.run) return;
+    // Beim Wechsel des Wetters bricht die Anfrage ab, dann folgt eine neue
+    const values = await this.ask(new Float64Array(spots.flatMap((p) => ((q) => [q.lat, q.lng])(map.unproject(p)))), this.time).catch(() => null);
+    if (run !== this.run || !values) return;
     const scale = window.devicePixelRatio || 1;
     this.canvas.width = wide * scale;
     this.canvas.height = high * scale;

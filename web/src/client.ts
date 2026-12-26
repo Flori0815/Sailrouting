@@ -1,29 +1,38 @@
+import type { Play } from "./weather.ts";
 import type { Answer, ForecastIndex, Job, Plan, Request, Target, TargetWind } from "./types.ts";
 
 /** Gespräch mit dem Rechenfaden; eine Anfrage nach der anderen */
 export class Client {
   private worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
-  private open = new Map<number, (a: Answer) => void>();
+  private open = new Map<number, { done: (a: Answer) => void; fail: (e: Error) => void }>();
   private last = 0;
   readonly ready: Promise<ForecastIndex>;
 
-  constructor() {
+  /** Mit `play` rechnet er mit erfundenem Wetter statt der Vorhersage */
+  constructor(play: Play | null = null) {
+    this.worker.postMessage(play);
     this.ready = new Promise((resolve, reject) => {
       this.worker.onerror = (e) => reject(new Error(e.message || "Der Rechenfaden startet nicht"));
       this.worker.onmessage = ({ data }: MessageEvent<Answer>) => {
         if (data.kind === "ready") resolve(data.forecast);
         else if (data.kind === "failed") reject(new Error(data.error));
         else {
-          this.open.get(data.id)?.(data);
+          this.open.get(data.id)?.done(data);
           this.open.delete(data.id);
         }
       };
     });
   }
 
+  close() {
+    this.worker.terminate();
+    for (const { fail } of this.open.values()) fail(new Error("Abgebrochen"));
+    this.open.clear();
+  }
+
   private send<T extends Answer>(job: Job): Promise<T> {
-    return new Promise((resolve) => {
-      this.open.set(job.id, (a) => resolve(a as T));
+    return new Promise((resolve, reject) => {
+      this.open.set(job.id, { done: (a) => resolve(a as T), fail: reject });
       this.worker.postMessage(job);
     });
   }

@@ -29,6 +29,10 @@ Wetterrouting nur für die Obrigado (Dehler 37 CR). Sucht die schnellste Route a
 
 Für jeden Schritt zählt der Wind über dem Wasser, also mit Strom, und die Wellenperiode im bewegten Wasser. Von acht Segelstellungen gewinnt die schnellste, die die Grenze der Krängung einhält.
 
+„Wann ablegen?“ rechnet alle 30 min eine Abfahrt, auf bis zu vier Kernen, solange Wind, Wellen und Strom bis zur Ankunft vorliegen. Meist endet das mit dem Strom nach knapp 3 Tagen.
+
+„Experten: Wetter erfinden“ ersetzt Wind und Wellen durch gleichmäßigen Wind, eine Front oder ein Tief (`web/src/weather.ts`). Die Formen sind frei gewählt, nur zum Ausprobieren. Solche Routen lassen sich nicht an den Plotter geben, und nach dem Neuladen gilt wieder die Vorhersage.
+
 `router/tests/` vergleicht mit bekannten Lösungen: gleichmäßiger Wind mit und ohne Strom (höchstens 2 % neben der exakten Zeit), kürzester Weg um eine Mauer, Kreuz in einer Rinne, Winddreher, eine Lücke von 0,1 sm, später ablegen heißt nie früher ankommen. Die Polare muss dasselbe liefern wie `polar.js` aus SailSim.
 
 ## Annahmen und Grenzen

@@ -1,11 +1,12 @@
 /** Törnplaner: Punkte setzen, rechnen, Törnplan und Abfahrten zeigen */
 import type { Marker } from "maplibre-gl";
-import type { Client } from "./client.ts";
-import { $, attempt, make } from "./dom.ts";
+import { Client } from "./client.ts";
+import { $, attempt, button as knob, field, make } from "./dom.ts";
 import type { Glyphs, Kind } from "./glyphs.ts";
 import { HARBOURS, nameOf } from "./harbours.ts";
 import { area, dot, line, marker, spot, type Feature, type Sheet } from "./map.ts";
-import { at, bearing, duration, gpx, GROUPS, legs, moment, number, onDay, SAILS, type Leg } from "./plan.ts";
+import { at, bearing, dayOf, departures, duration, gpx, GROUPS, legs, moment, number, onDay, SAILS, type Leg } from "./plan.ts";
+import { KINDS, SCENARIO, surprise, type Play, type Scenario } from "./weather.ts";
 import { LocalStore, newId, type SavedRoute, type Store } from "./sync.ts";
 import type { ForecastIndex, Plan, Pos, Request, Settings } from "./types.ts";
 
@@ -15,6 +16,7 @@ interface Route {
 }
 interface Memory extends Route {
   settings: Settings;
+  scenario: Scenario;
 }
 
 const STORE = "sailrouting-obrigado";
@@ -30,10 +32,10 @@ const DEFAULTS: Settings = {
 };
 const START: Pos[] = [{ lat: 54.391, lon: 10.194 }, { lat: 54.19, lon: 12.085 }];
 const store: Memory = (() => {
-  const fresh = { points: START, zones: [], settings: DEFAULTS };
+  const fresh = { points: START, zones: [], settings: DEFAULTS, scenario: SCENARIO };
   try {
     const old = JSON.parse(localStorage.getItem(STORE) ?? "{}");
-    return { ...fresh, ...old, settings: { ...DEFAULTS, ...old.settings, limits: { ...DEFAULTS.limits, ...old.settings?.limits } } };
+    return { ...fresh, ...old, scenario: { ...SCENARIO, ...old.scenario }, settings: { ...DEFAULTS, ...old.settings, limits: { ...DEFAULTS.limits, ...old.settings?.limits } } };
   } catch {
     return fresh;
   }
@@ -59,10 +61,15 @@ export interface Host {
   drive: ((name: string, points: Pos[]) => Promise<void>) | null;
 }
 
-export function startPlanner({ sheet, client, glyphs, store: shelf, active, here, drive }: Host) {
+export function startPlanner({ sheet, client: real, glyphs, store: shelf, active, here, drive }: Host) {
 const map = sheet.map;
+/** Rechnet mit der Vorhersage oder mit erfundenem Wetter */
+let client = real;
+let play: Play | null = null;
 let forecast: ForecastIndex | null = null;
 let forecastEnd = 0;
+/** So weit reichen Wind, Wellen und Strom gemeinsam */
+let dataEnd = 0;
 let plan: Plan | null = null;
 let table: Leg[] = [];
 let now = 0;
@@ -273,6 +280,8 @@ function changed() {
   drawPoints();
   comparing++;
   $("departures").replaceChildren();
+  $("best").hidden = true;
+  $("compare-go").textContent = "Abfahrten vergleichen";
   calculate();
 }
 
@@ -325,7 +334,7 @@ function drawResult(error: string) {
   const facts = [`${number(p.distance, 1)} sm`, p.tacks ? `${p.tacks} ${p.tacks === 1 ? "Wende" : "Wenden"}` : "", p.gybes ? `${p.gybes} ${p.gybes === 1 ? "Halse" : "Halsen"}` : "", p.motorHours > 0.02 ? `${hours(p.motorHours)} Motor` : "", p.upwind > 0.05 ? `${number(100 * p.upwind)} % am Wind` : ""];
   const save = make("button", { type: "button", textContent: "GPX für AvNav und Plotter" });
   save.onclick = () => {
-    const url = URL.createObjectURL(new Blob([gpx(p, goal(), routeName())], { type: "application/gpx+xml" }));
+    const url = URL.createObjectURL(new Blob([gpx(p, goal(), routeName() + (play ? " (erfundenes Wetter)" : ""))], { type: "application/gpx+xml" }));
     make("a", { href: url, download: `obrigado-${local(p.departure).replace(/[-:]/g, "").replace("T", "-")}.gpx` }).click();
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
   };
@@ -335,7 +344,7 @@ function drawResult(error: string) {
     make("div", { className: "big" }, make("strong", { textContent: duration(p.arrival - p.departure) }), make("span", { textContent: `Ankunft ${onDay(p.arrival)}` })),
     make("p", { className: "facts" }, facts.filter(Boolean).join(" · "), make("br"), `Wind bis ${number(p.maxWind)} kn, Böen ${number(p.maxGust)} kn, Wellen bis ${number(p.maxHs, 1)} m, Lage bis ${number(p.maxHeel)}°`),
     ...(p.notes.length ? [make("ul", { className: "notes" }, ...p.notes.map((n) => make("li", { textContent: n })))] : []),
-    make("div", { className: "row" }, ...(drive ? [go] : []), save),
+    make("div", { className: "row" }, ...(drive && !play ? [go] : []), save),
   );
 }
 
@@ -469,41 +478,90 @@ new ResizeObserver(() => active() && drawStrip()).observe($("map"));
 function markDeparture() {
   $("departures").querySelectorAll("button").forEach((b) => (b.ariaPressed = String(Number(b.dataset.time) === departure)));
 }
+/** Eine Zeile je Abfahrt; sie bleibt stehen, damit Blättern und Antippen beim Rechnen gehen */
+function departureRow(p: Plan) {
+  const extra = [`Böen ${number(p.maxGust)} kn`, `Wellen ${number(p.maxHs, 1)} m`, p.upwind > 0.05 ? `${number(100 * p.upwind)} % am Wind` : "", p.motorHours > 0.3 ? `Motor ${duration(p.motorHours * 3600)}` : ""];
+  const bar = make("span", { className: "bar" });
+  const button = make("button", { type: "button" }, at(p.departure), bar, duration(p.arrival - p.departure), make("small", { textContent: extra.filter(Boolean).join(" · ") }));
+  button.dataset.time = String(p.departure);
+  button.onclick = () => departTo(p.departure);
+  return { item: make("li", {}, button), button, bar, span: p.arrival - p.departure };
+}
+
 $("compare-go").onclick = async () => {
   const run = ++comparing;
   const list = $("departures");
   const button = $<HTMLButtonElement>("compare-go");
-  const first = Math.max(departure, 3600 * Math.ceil(Date.now() / 3_600_000));
-  const times = Array.from({ length: 16 }, (_, i) => first + 3 * 3600 * i).filter((t) => t < forecastEnd - 3600);
-  const done: Plan[] = [];
+  const best = $<HTMLButtonElement>("best");
+  const times = departures(Date.now() / 1000, dataEnd);
+  const rows: ReturnType<typeof departureRow>[] = [];
+  const waiting = new Map<number, Plan>();
+  let next = 0;
+  let limit = times.length;
+  let failure = "";
+  list.replaceChildren();
+  best.hidden = true;
   button.disabled = true;
-  for (const t of times) {
-    button.textContent = `Rechnet ${done.length + 1} von ${times.length} …`;
-    try {
-      const p = await client.plan(request(t, true));
-      if (run !== comparing) break;
-      done.push(p);
-    } catch {
-      // Reicht die Vorhersage nicht bis zur Ankunft, dann auch für spätere Abfahrten nicht
-      break;
+
+  function show() {
+    // Fertige Pläne kommen durcheinander an, die Liste wächst der Reihe nach
+    for (let p = waiting.get(rows.length); p && rows.length < limit; p = waiting.get(rows.length)) {
+      const day = dayOf(p.departure);
+      if (!rows.length || day !== dayOf(times[rows.length - 1])) list.append(make("li", { className: "day", textContent: day }));
+      const row = departureRow(p);
+      list.append(row.item);
+      rows.push(row);
     }
-    const span = done.map((p) => p.arrival - p.departure);
-    const [low, high] = [Math.min(...span), Math.max(...span)];
-    list.replaceChildren(
-      ...done.map((p, i) => {
-        const bar = make("span", { className: "bar", style: `width:${(100 * span[i]) / high}%` });
-        const extra = [`Böen ${number(p.maxGust)} kn`, `Wellen ${number(p.maxHs, 1)} m`, p.upwind > 0.05 ? `${number(100 * p.upwind)} % am Wind` : "", p.motorHours > 0.3 ? `Motor ${duration(p.motorHours * 3600)}` : ""];
-        const b = make("button", { type: "button", className: span[i] === low ? "best" : "" }, onDay(p.departure), bar, duration(span[i]), make("small", { textContent: extra.filter(Boolean).join(" · ") }));
-        b.dataset.time = String(p.departure);
-        b.onclick = () => departTo(p.departure);
-        return make("li", {}, b);
-      }),
-    );
+    button.textContent = `Rechnet ${rows.length} von ${limit} …`;
+    if (!rows.length) return;
+    const high = Math.max(...rows.map((r) => r.span));
+    const winner = rows.reduce((a, b) => (b.span < a.span ? b : a));
+    for (const r of rows) {
+      r.bar.style.width = `${(100 * r.span) / high}%`;
+      r.button.classList.toggle("best", r === winner);
+    }
+    best.hidden = false;
+    best.textContent = `Schnellste: ${onDay(Number(winner.button.dataset.time))}, ${duration(winner.span)}`;
+    best.onclick = () => winner.item.scrollIntoView({ block: "nearest" });
     markDeparture();
   }
+
+  async function work(c: Client) {
+    while (run === comparing && next < limit) {
+      const i = next++;
+      try {
+        const p = await c.plan(request(times[i], true));
+        if (run !== comparing) return;
+        // Wer später ablegt, kommt nie früher an: Ab hier fehlen Daten für alle weiteren
+        if (p.arrival > dataEnd) limit = Math.min(limit, i);
+        else waiting.set(i, p);
+      } catch (e) {
+        if (i < limit) [limit, failure] = [i, (e as Error).message];
+      }
+      if (run === comparing) show();
+    }
+  }
+  async function help() {
+    const c = new Client(play);
+    try {
+      // Hat die Homepage inzwischen eine neuere Vorhersage, passen die Ergebnisse nicht zusammen
+      if ((await c.ready).made === forecast?.made) await work(c);
+    } catch {
+      // Zu wenig Speicher: Dann rechnet der erste Faden allein
+    } finally {
+      c.close();
+    }
+  }
+  // Ein Kern bleibt für die Anzeige frei
+  const helpers = Math.min(3, Math.max(0, (navigator.hardwareConcurrency || 2) - 2));
+  await Promise.all([work(client), ...Array.from({ length: helpers }, help)]);
+
   button.disabled = false;
   button.textContent = "Abfahrten vergleichen";
-  if (run === comparing && !done.length) list.replaceChildren(make("li", { className: "error", textContent: "Die Vorhersage reicht für keine Abfahrt." }));
+  if (run !== comparing) return;
+  show();
+  button.textContent = "Neu vergleichen";
+  if (!rows.length) list.replaceChildren(make("li", { className: "error", textContent: failure || `Wind, Wellen und Strom liegen gemeinsam nur bis ${onDay(dataEnd)} vor. Das reicht nicht bis zur Ankunft.` }));
 };
 
 // Start
@@ -513,28 +571,108 @@ drawForm();
 void drawSaved();
 setMode("none");
 when.value = local(departure);
-client.ready.then(
+function begin() {
+  const c = client;
+  c.ready.then(
   (f) => {
+    if (c !== client) return;
     forecast = f;
-    const ends = ["wind_near", "wind_far"].map((n) => f.grids[n]).filter(Boolean).map((g) => g.start + 3600 * g.hours.at(-1)!);
-    forecastEnd = Math.max(...ends);
+    const end = (kind: string) => Math.max(...Object.entries(f.grids).filter(([n]) => n.startsWith(kind)).map(([, g]) => g.start + 3600 * g.hours.at(-1)!));
+    forecastEnd = end("wind");
+    // Fehlt eine Art ganz, steht das schon oben im Zustand
+    dataEnd = Math.min(...(play ? ["wind", "waves"] : ["wind", "waves", "current"]).map(end).filter(Number.isFinite));
+    $("compare-note").textContent = `Alle 30 min, solange Wind, Wellen und Strom bis zur Ankunft vorliegen (bis ${onDay(dataEnd)}).`;
+    if (play) {
+      $("status").textContent = `Erfundenes Wetter bis ${onDay(forecastEnd)}. Nur zum Ausprobieren.`;
+      $("status").className = "";
+      if (departure < play.start || departure > forecastEnd) departure = 900 * Math.ceil(Date.now() / 900_000);
+      $("compare-note").textContent = `Alle 30 min, solange das erfundene Wetter reicht (bis ${onDay(dataEnd)}).`;
+      glyphs.refresh();
+      when.value = local(departure);
+      return void calculate();
+    }
     const run = f.grids.wind_near ?? f.grids.wind_far;
     const age = (Date.now() / 1000 - f.made) / 3600;
     const sources: Record<string, string> = { wind_near: "Wind (48 h)", wind_far: "Wind (5 Tage)", waves_near: "Wellen", waves_far: "Wellen (5 Tage)", current_db: "Strom Deutsche Bucht", current_wb: "Strom westliche Ostsee", current_far: "Strom außerhalb" };
     const missing = f.failed.map((n) => sources[n] ?? n);
     $("status").textContent = `DWD-Lauf ${onDay(run.start)}, reicht bis ${onDay(forecastEnd)}.${age > 12 ? ` Achtung, ${number(age)} h alt.` : ""}${missing.length ? ` Es fehlt: ${missing.join(", ")}.` : ""}`;
+    glyphs.refresh();
     if (departure > forecastEnd) departure = run.start;
     when.value = local(departure);
     calculate();
   },
   (e: Error) => {
+    if (c !== client) return;
     $("status").textContent = `Laden fehlgeschlagen: ${e.message}`;
     $("status").className = "error";
   },
-);
+  );
+}
+begin();
+
+// Erfundenes Wetter
+
+function pretend(on: boolean) {
+  if (client !== real) client.close();
+  play = on ? { ...store.scenario, start: 3600 * Math.floor(Date.now() / 3_600_000), origin: store.points[0] ?? START[0] } : null;
+  client = play ? new Client(play) : real;
+  forecast = null;
+  $("invented").hidden = !on;
+  comparing++;
+  $("departures").replaceChildren();
+  $("best").hidden = true;
+  $("compare-go").textContent = "Abfahrten vergleichen";
+  if (on) $("status").textContent = "Wetter wird erfunden …";
+  drawPlay();
+  begin();
+}
+
+function drawPlay() {
+  const s = store.scenario;
+  const apply = () => {
+    keep();
+    if (play) pretend(true);
+    else drawPlay();
+  };
+  type Key = { [K in keyof Scenario]: Scenario[K] extends number ? K : never }[keyof Scenario];
+  const value = (name: string, key: Key, min: number, max: number, step = 1, note = "") => {
+    const i = make("input", { type: "number", min: String(min), max: String(max), step: String(step), value: String(s[key]) });
+    i.onchange = () => {
+      if (Number.isFinite(i.valueAsNumber)) s[key] = Math.min(max, Math.max(min, i.valueAsNumber));
+      apply();
+    };
+    return field(name, note, i);
+  };
+  const kind = make("select", {}, ...Object.entries(KINDS).map(([id, k]) => new Option(k.name, id, false, id === s.kind)));
+  kind.onchange = () => {
+    s.kind = kind.value as Scenario["kind"];
+    Object.assign(s, KINDS[s.kind].values);
+    apply();
+  };
+  const current = make("select", {}, ...([["forecast", "wie vorhergesagt"], ["none", "keiner"], ["steady", "überall gleich"]] as const).map(([id, name]) => new Option(name, id, false, id === s.current)));
+  current.onchange = () => {
+    s.current = current.value as Scenario["current"];
+    apply();
+  };
+  $("play").replaceChildren(
+    make("div", { className: "row" }, play ? knob("Zurück zur echten Vorhersage", () => pretend(false), { className: "main" }) : knob("Erfundenes Wetter einschalten", () => pretend(true), { className: "main" }), knob("Überrasch mich", () => ((store.scenario = surprise()), keep(), pretend(true)))),
+    field("Wetterlage", "", kind),
+    value(s.kind === "low" ? "Stärkster Wind, kn" : "Wind, kn", "wind", 0, 45, 1, "Polare gilt von 3 bis 35 kn"),
+    ...(s.kind === "low" ? [value("Kern zieht vorbei, sm", "offset", -300, 300, 10, "Vom Start aus; Norden positiv, Süden negativ")] : [value("aus, Grad", "from", 0, 360, 5)]),
+    ...(s.kind === "front" ? [value("Danach, kn", "windAfter", 0, 45), value("danach aus, Grad", "fromAfter", 0, 360, 5)] : []),
+    ...(s.kind === "steady" ? [] : [value("Am Start in, h", "after", -24, 72, 1, "Zieht nach Osten")]),
+    value("Böen über dem Wind, %", "gust", 0, 100, 5),
+    value("Wellen, m", "hs", 0, 6, 0.1, "Kommen aus der Windrichtung"),
+    value("Wellenperiode, s", "tp", 1.5, 15, 0.5),
+    field("Strom", "", current),
+    ...(s.current === "steady" ? [value("Strom, kn", "drift", 0, 6, 0.1), value("setzt nach, Grad", "set", 0, 360, 5)] : []),
+  );
+}
+drawPlay();
 
 return {
   overview,
+  field: (p: Float64Array, t: number) => client.field(p, t),
   settings: () => store.settings,
   refresh: drawSaved,
   /** Beim Wechsel der Ansicht: eigene Zeichnung zeigen oder wegräumen */

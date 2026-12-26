@@ -6,6 +6,12 @@ const clock = new Intl.DateTimeFormat("de-DE", { hour: "2-digit", minute: "2-dig
 const day = new Intl.DateTimeFormat("de-DE", { weekday: "short", day: "2-digit", month: "2-digit" });
 export const at = (t: number) => clock.format(t * 1000);
 export const onDay = (t: number) => `${day.format(t * 1000).replace(",", "")} ${at(t)}`;
+export const dayOf = (t: number) => day.format(t * 1000);
+/** Alle halben Stunden ab jetzt, auf die Uhr gerundet, vor dem Ende der Daten */
+export function departures(now: number, end: number): number[] {
+  const first = 1800 * Math.ceil(now / 1800);
+  return Array.from({ length: Math.max(0, Math.ceil((end - first) / 1800)) }, (_, i) => first + 1800 * i);
+}
 export const number = (v: number, digits = 0) => v.toLocaleString("de-DE", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 export const bearing = (v: number) => `${String(Math.round(((v % 360) + 360) % 360) % 360).padStart(3, "0")}°`;
 export function duration(seconds: number): string {
