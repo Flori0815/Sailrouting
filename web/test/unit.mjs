@@ -221,7 +221,7 @@ test("Werkzeuge für Claude Code: Einheiten, Häfen, Vorschlag", async () => {
 
 test("Abschnitt als Link für den SailSim", () => {
   const p = voyage(summer, 4);
-  Object.assign(p.samples[1], { wind: 12.34, gust: 21 });
+  Object.assign(p.samples[1], { wind: 12.34, gust: 21, sail: "reff1_fock80" });
   p.samples.forEach((s) => Object.assign(s, { waveFrom: 280, sog: 6, heel: 12, stw: 6, hs: 0.5 }));
   const l = legs(p);
   const link = new URL(simLink("Kiel → Marstal", p, l, 0));
@@ -229,8 +229,9 @@ test("Abschnitt als Link für den SailSim", () => {
   assert.equal(link.search, "?boot=obrigado");
   const q = new URLSearchParams(link.hash.slice(1));
   assert.equal(q.get("titel"), "Kiel → Marstal");
-  const rows = q.get("route").split("_").map((r) => r.split(","));
+  const rows = q.get("route").split(/_(?=\d)/).map((r) => r.split(","));
   assert.equal(rows.length, l.length);
+  assert.equal(rows[1][2], "reff1_fock80");
   assert.ok(rows.every((r) => r.length === 15 && r.every((v, i) => i === 2 || (v !== "" && Number.isFinite(Number(v))))));
   assert.deepEqual([Number(rows[0][0]), rows[0][2], Number(rows[0][5])], [summer, l[0].sail, l[0].gust]);
 });

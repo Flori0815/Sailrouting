@@ -7,7 +7,7 @@ const HOME = "https://flori0815.github.io/SailSim/";
 
 /**
  * Der Link trägt alle Abschnitte, damit man dort weiterblättern kann. Reihenfolge der Werte wie `Leg` in
- * SailSim `web/src/route.ts`. Es gilt der Teilschritt in der Mitte, nur die Böe ist die stärkste des Abschnitts
+ * SailSim `web/src/route.ts`; Abschnitte trennt `_` vor einer Ziffer, denn Segelnamen enthalten es auch. Es gilt der Teilschritt in der Mitte, nur die Böe ist die stärkste des Abschnitts
  */
 export function simLink(title: string, plan: Plan, legs: Leg[], at: number): string {
   const route = legs.map((l) => {
