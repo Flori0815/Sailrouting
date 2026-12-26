@@ -84,6 +84,8 @@ UNIT
   systemctl daemon-reload
   systemctl enable --now -q obrigado.service obrigado-update.timer
   systemctl restart obrigado.service
+  # Knopf „Nach Updates suchen“ in der Oberfläche
+  "$ROOT/current/bord" knopf --root "$ROOT"
 
   kiosk
   echo

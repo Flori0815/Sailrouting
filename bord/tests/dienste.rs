@@ -214,6 +214,61 @@ async fn sailsim_without_internet() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn program_and_changelog() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, data, releases) = (dir.path().join("opt"), dir.path().join("data"), dir.path().join("releases"));
+    let entry = |v: &str| json!({ "version": v, "changes": [format!("Neu in {v}")] });
+    let ship = |v: &str, log: Value| {
+        let web = root.join("versions").join(v).join("web");
+        fs::create_dir_all(&web).unwrap();
+        fs::write(web.join("../VERSION"), format!("{v}\n")).unwrap();
+        fs::write(web.join("changelog.json"), log.to_string()).unwrap();
+        let _ = fs::remove_file(root.join("current"));
+        std::os::unix::fs::symlink(format!("versions/{v}"), root.join("current")).unwrap();
+    };
+    fs::create_dir_all(&releases).unwrap();
+    let files = serve(Router::new().fallback_service(ServeDir::new(&releases))).await;
+    let http = bord::feeds::client();
+    let start = async || {
+        let app = App::with_releases(data.clone(), root.join("current/web"), String::new(), files.clone()).unwrap();
+        serve(routes(app)).await
+    };
+    let show = async |at: &str| serde_json::from_str::<Value>(&http.get(format!("{at}/api/update")).send().await.unwrap().text().await.unwrap()).unwrap();
+    let post = async |at: &str, p: &str| http.post(format!("{at}/api/update/{p}")).send().await.unwrap().status().as_u16();
+
+    ship("2026.01.02-0800", json!([entry("2026.01.02-0800"), entry("2026.01.01-0800")]));
+    let at = start().await;
+    let s = show(&at).await;
+    // Vor der ersten Fassung hier war nichts installiert, also zählt nur sie selbst
+    assert_eq!(s["installed"].as_array().unwrap().len(), 1);
+    assert_eq!(s["installed"][0]["changes"], json!(["Neu in 2026.01.02-0800"]));
+    assert_eq!((&s["latest"], &s["ready"]), (&Value::Null, &json!(false)));
+    // Ohne Updatedienst kein Wunsch, ohne Release keine Auskunft
+    assert_eq!((post(&at, "install").await, post(&at, "check").await), (400, 502));
+
+    let log = json!([entry("2026.01.05-0800"), entry("2026.01.04-0800"), entry("2026.01.03-0800"), entry("2026.01.02-0800")]);
+    fs::write(releases.join("version.json"), r#"{"version":"2026.01.04-0800"}"#).unwrap();
+    fs::write(releases.join("changelog.json"), log.to_string()).unwrap();
+    assert_eq!(post(&at, "check").await, 200);
+    assert_eq!(show(&at).await["latest"], json!({ "version": "2026.01.04-0800", "changes": ["Neu in 2026.01.04-0800", "Neu in 2026.01.03-0800"] }));
+
+    fs::write(root.join("update.json"), r#"{"time":1,"text":"Eingerichtet","running":false,"failed":false}"#).unwrap();
+    assert_eq!(post(&at, "install").await, 200);
+    assert!(data.join("update-wunsch").exists());
+    let s = show(&at).await;
+    assert_eq!((&s["waiting"], &s["silent"]), (&json!(true), &json!(false)));
+
+    // Übersprungene Fassungen gehören zur nächsten installierten; ein Neustart allein zählt nicht
+    ship("2026.01.04-0800", log.clone());
+    start().await;
+    let s = show(&start().await).await;
+    assert_eq!(s["installed"].as_array().unwrap().len(), 2);
+    assert_eq!(s["installed"][0]["changes"], json!(["Neu in 2026.01.04-0800", "Neu in 2026.01.03-0800"]));
+    ship("2026.01.02-0800", log);
+    assert_eq!(show(&start().await).await["installed"][0]["back"], true);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn update_falls_back() {
     let dir = tempfile::tempdir().unwrap();
     let (root, releases) = (dir.path().join("opt"), dir.path().join("releases"));
@@ -252,13 +307,18 @@ async fn update_falls_back() {
     publish("v2", None);
     *sog.lock().unwrap() = 5.0;
     assert!(u.run().await.unwrap().contains("im Hafen"));
+    // Schon geladen, aber noch nicht in Gebrauch
+    assert!(root.join("versions/v2/bord").exists());
     assert_eq!(now(), "v1");
+    let report = || serde_json::from_slice::<Value>(&fs::read(root.join("update.json")).unwrap()).unwrap();
+    assert!(report()["text"].as_str().unwrap().contains("im Hafen") && report()["running"] == false);
     *sog.lock().unwrap() = 0.0;
     assert_eq!(u.run().await.unwrap(), "v2 läuft");
     assert_eq!(now(), "v2");
     assert!(root.join("current/bord").exists());
     publish("v3", None);
     assert!(u.run().await.unwrap_err().to_string().contains("zurück auf v2"));
+    assert!(report()["failed"] == true, "{}", report());
     assert_eq!(now(), "v2");
     assert!(u.run().await.unwrap().contains("übersprungen"));
 }

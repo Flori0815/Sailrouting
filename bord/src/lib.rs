@@ -7,6 +7,7 @@ pub mod feeds;
 pub mod geo;
 pub mod logbook;
 pub mod nmea;
+pub mod program;
 pub mod sources;
 pub mod state;
 pub mod store;

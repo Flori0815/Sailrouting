@@ -5,7 +5,8 @@
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -18,7 +19,8 @@ const data = mkdtempSync(join(tmpdir(), "bord-"));
 // Keine Karten und keine Homepage: Der Test läuft ohne Netz, wie auf See
 writeFileSync(join(data, "config.json"), JSON.stringify({ sources: [{ kind: "demo" }], charts: [], chartDays: 0 }));
 // Wie im Paket für den Pi: die Seite und daneben der SailSim
-const web = join(data, "web");
+const opt = join(data, "opt");
+const web = join(opt, "versions/2026.01.02-0800/web");
 const { SAILSIM, ORC } = process.env;
 mkdirSync(join(web, "sailsim"), { recursive: true });
 for (const name of readdirSync(join(root, "dist"))) if (name !== "sailsim") symlinkSync(join(root, "dist", name), join(web, name));
@@ -26,7 +28,13 @@ if (SAILSIM) {
   cpSync(SAILSIM, join(web, "sailsim"), { recursive: true });
   cpSync(ORC, join(data, "orc"), { recursive: true });
 } else writeFileSync(join(web, "sailsim/index.html"), "<!doctype html><h1>Platzhalter</h1>");
-const bord = spawn(resolve(process.env.BORD ?? join(root, "../bord/target/debug/bord")), ["serve", "--data", data, "--web", web, "--port", "8097", "--home", "http://127.0.0.1:9"], { stdio: "ignore" });
+writeFileSync(join(web, "../VERSION"), "2026.01.02-0800");
+writeFileSync(join(web, "changelog.json"), JSON.stringify([{ version: "2026.01.02-0800", changes: ["Erste Fassung"] }]));
+// GitHub mit einer neueren Fassung
+const github = createServer((q, r) => r.end(JSON.stringify(q.url.endsWith("version.json") ? { version: "2026.01.03-0800" } : [{ version: "2026.01.03-0800", changes: ["Etwas Neues"] }]))).listen(8098, "127.0.0.1");
+const report = (text, running) => writeFileSync(join(opt, "update.json"), JSON.stringify({ time: Date.now() / 1000, text, running, failed: false }));
+report("Eingerichtet", false);
+const bord = spawn(resolve(process.env.BORD ?? join(root, "../bord/target/debug/bord")), ["serve", "--data", data, "--web", web, "--port", "8097", "--home", "http://127.0.0.1:9", "--releases", "http://127.0.0.1:8098"], { stdio: "ignore" });
 const home = await preview({ root, preview: { port: 4312, host: "127.0.0.1" }, logLevel: "error" });
 const browser = await chromium.launch();
 
@@ -133,6 +141,23 @@ async function onBoard() {
   await page.waitForFunction(() => /tief/i.test(document.getElementById("alarms").textContent), null, { timeout: 10_000 });
   assert.equal((await get("config")).limits.depth, 20);
   await picture(page, "mehr");
+
+  // Update auf Knopfdruck; den Updatedienst spielt der Test
+  await page.locator("#setup summary", { hasText: "Programm und Updates" }).click();
+  await until(page, "program", "Erste Fassung");
+  assert.equal(await page.locator("#program >> text=Herunterladen").count(), 0);
+  await page.click("#program >> text=Nach Updates suchen");
+  await until(page, "program", "Etwas Neues");
+  await page.locator("#program").scrollIntoViewIfNeeded();
+  await picture(page, "update");
+  await page.click("#program >> text=Herunterladen und einspielen");
+  await until(page, "program", "Updatedienst startet");
+  assert.ok(existsSync(join(data, "update-wunsch")));
+  report("Lädt 2026.01.03-0800", true);
+  await until(page, "program", "Lädt 2026.01.03-0800 …");
+  assert.ok(await page.locator("#program button.main").isDisabled());
+  report("2026.01.03-0800 liegt bereit, wird aber erst im Hafen eingespielt", false);
+  await until(page, "program", "erst im Hafen");
 
   // Fällt der Server aus, darf keine alte Lage stehen bleiben
   await view(page, "drive");

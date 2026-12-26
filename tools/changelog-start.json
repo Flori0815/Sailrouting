@@ -1,0 +1,7 @@
+[
+ { "version": "2026.12.26-1939", "changes": ["SailSim läuft an Bord ohne Internet", "SailSim: Ist nur die Fock gesetzt, steht der Baum mittschiffs"] },
+ { "version": "2026.12.26-1913", "changes": ["Segel passen auch in der Böe, nicht nur im mittleren Wind"] },
+ { "version": "2026.12.26-1848", "changes": ["Nur geprüft, ohne sichtbare Änderung"] },
+ { "version": "2026.12.26-1830", "changes": ["Jeder Abschnitt der Route öffnet sich im SailSim"] },
+ { "version": "2026.12.26-1814", "changes": ["Erste Ebene aufgeräumt, alles Weitere im Expertenmodus"] }
+]

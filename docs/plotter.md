@@ -58,7 +58,11 @@ Abgeglichen werden Einträge, gespeicherte Routen und die Tracks der Tage mit me
 | Logbuch | laufend | wartet auf dem Pi |
 | Seekarten | alle 30 Tage | letzter Stand |
 
-Ein Update prüft die Prüfsumme und danach, ob die neue Fassung antwortet. Sonst kommt die alte zurück. Unterwegs (über 1 kn, aktive Route oder Ankerwache) ändert sich nichts.
+Ein Update prüft die Prüfsumme und danach, ob die neue Fassung antwortet. Sonst kommt die alte zurück. Unterwegs (über 1 kn, aktive Route oder Ankerwache) lädt der Pi die neue Fassung nur und spielt sie erst danach ein.
+
+**Von Hand:** „Boot“, Expertenmodus, „Programm und Updates“. Dort lässt sich nach Updates suchen und eines sofort einspielen, und dort steht, was die installierten Fassungen gebracht haben. Der Server hat keine Rechte am Programm: Er schreibt `update-wunsch` in seinen Datenordner, darauf startet systemd das Update (`obrigado-update.path`). Ältere Installationen bekommen den Knopf mit dem ersten Suchlauf nach dem Update.
+
+Das Änderungsprotokoll schreibt das Release selbst: die erste Zeile jedes Commits seit dem vorigen, hier und im SailSim (`tools/changelog.py`). Sie steht so an Bord, also verständlich schreiben.
 
 ## Annahmen und Grenzen
 

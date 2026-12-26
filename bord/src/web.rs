@@ -2,6 +2,7 @@
 use crate::feeds::newest;
 use crate::logbook::{Draft, Logbook};
 use crate::nmea::Reader;
+use crate::program::Program;
 use crate::sources::{self, Source};
 use crate::state::{Active, Anchor, Marks, Mob, Snapshot, State};
 use crate::store::{load, save, Config, Tiles, Track};
@@ -53,7 +54,7 @@ pub struct App {
     pub data: PathBuf,
     pub web: PathBuf,
     pub home: String,
-    version: String,
+    pub program: Program,
     state: Mutex<State>,
     reader: Mutex<BTreeMap<String, Reader>>,
     config: Mutex<Config>,
@@ -75,15 +76,17 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl App {
     pub fn new(data: PathBuf, web: PathBuf, home: String) -> Result<Arc<Self>, Box<dyn std::error::Error>> {
+        Self::with_releases(data, web, home, crate::update::RELEASES.into())
+    }
+
+    pub fn with_releases(data: PathBuf, web: PathBuf, home: String, releases: String) -> Result<Arc<Self>, Box<dyn std::error::Error>> {
         std::fs::create_dir_all(&data)?;
         // Bis Dezember 2026 lagen hier Schlüssel für eine Planungshilfe, die es nicht mehr gibt
         let _ = std::fs::remove_file(data.join("ai.json"));
         let config: Config = load(&data.join("config.json"));
         let marks: Marks = load(&data.join("marks.json"));
-        // Einmal beim Start: Ein Update legt die Datei um, bevor der Server neu startet
-        let version = std::fs::read_to_string(web.join("../VERSION")).map_or("Entwicklung".into(), |v| v.trim().into());
         let app = Arc::new(Self {
-            version,
+            program: Program::new(&data, &web, releases),
             start: Instant::now(),
             track: Mutex::new(Track::open(&data.join("track.sqlite"))?),
             state: Mutex::new(State::new(config.limits.clone(), marks)),
@@ -344,6 +347,9 @@ pub fn routes(app: Arc<App>) -> Router {
         .route("/api/config", get(|With(a): Shared| async move { Json(a.config()) }).put(set_config))
         .route("/api/discover", post(|| async { Json(sources::discover().await) }))
         .route("/api/charts", post(|With(a): Shared| async move { a.want_charts.notify_one() }))
+        .route("/api/update", get(|With(a): Shared| async move { Json(a.program.show()) }))
+        .route("/api/update/check", post(|With(a): Shared| async move { a.program.check().await.map_err(|e| Fail(StatusCode::BAD_GATEWAY, crate::feeds::explain(e))) }))
+        .route("/api/update/install", post(|With(a): Shared| async move { Ok::<_, Fail>(a.program.install()?) }))
         .route("/api/key", get(public_key))
         .route("/api/route", put(set_route).delete(|With(a): Shared| async move { a.mark(|s| s.marks.route = None) }))
         .route("/api/route/next", post(next_point))
@@ -387,7 +393,7 @@ async fn system(With(app): Shared) -> Json<Value> {
     let charts: BTreeMap<String, Value> = lock(&app.tiles).iter().map(|(n, t)| (n.clone(), t.info().map_or(Value::Null, Value::Object))).collect();
     let (dir, shipped) = forecast_folder(&app);
     Json(
-        json!({ "version": app.version, "clock": app.clock(), "status": *lock(&app.status), "charts": charts, "forecast": { "made": made(&dir), "shipped": shipped }, "synced": !app.config().logbook.is_empty() }),
+        json!({ "version": app.program.version, "clock": app.clock(), "status": *lock(&app.status), "charts": charts, "forecast": { "made": made(&dir), "shipped": shipped }, "synced": !app.config().logbook.is_empty() }),
     )
 }
 

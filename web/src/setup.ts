@@ -4,6 +4,7 @@ import { expert, expertSwitch } from "./expert.ts";
 import { row } from "./freshness.ts";
 import type { Origin, System } from "./origins.ts";
 import { number, onDay } from "./plan.ts";
+import { programPart } from "./program.ts";
 import { access, api, GithubStore, setAccess } from "./sync.ts";
 
 type Source = { kind: "tcp"; address: string } | { kind: "udp"; port: number } | { kind: "demo" };
@@ -31,6 +32,7 @@ const NAMES: Record<string, string> = { forecast: "Vorhersage", logbook: "Logbuc
 export function startBoardSetup(active: () => boolean, extras: Extras) {
   const box = $("setup");
   const state = make("ul", { className: "status" });
+  const program = programPart();
 
   async function drawStatus() {
     if (!active()) return;
@@ -109,6 +111,7 @@ export function startBoardSetup(active: () => boolean, extras: Extras) {
       key,
       make("p", { className: "hint", textContent: "Den Schlüssel im Repo unter Settings, Deploy keys eintragen und „Allow write access“ ankreuzen." }),
       ),
+      part("Programm und Updates", program),
       part("Verbindungen im Einzelnen", state),
       ]),
     );

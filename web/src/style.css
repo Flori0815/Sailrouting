@@ -143,6 +143,10 @@ body:not([data-view="plan"], [data-view="brief"]) #invented { display: none; }
 #setup > details:not(.origin) > summary { padding: 12px 0; }
 #setup details > button { margin-top: 10px; }
 #setup .row { margin-top: 8px; }
+#program p { margin: 8px 0 0; }
+#program h3 { margin: 18px 0 0; }
+#program .version { margin-top: 12px; }
+.changes { margin: 4px 0 0; padding-left: 20px; }
 .choices { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .choices button { min-height: 44px; }
 #log-ask { margin-top: 10px; padding: 0 12px 12px; border-radius: 6px; background: var(--wash); }
