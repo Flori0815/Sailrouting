@@ -8,6 +8,8 @@ pub mod geo;
 pub mod logbook;
 pub mod nmea;
 pub mod program;
+pub mod record;
+pub mod share;
 pub mod sources;
 pub mod state;
 pub mod store;

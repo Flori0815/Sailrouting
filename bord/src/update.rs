@@ -101,10 +101,13 @@ impl Update {
     }
 
     /// Unterwegs, vor Anker oder mit laufender Route bleibt alles, wie es ist
-    async fn busy(&self, http: &reqwest::Client) -> bool {
-        let Ok(r) = http.get(format!("{}/api/state", self.server)).send().await else { return false };
-        let Ok(s) = r.text().await.map_err(drop).and_then(|t| serde_json::from_str::<Value>(&t).map_err(drop)) else { return false };
-        s["values"]["sog"].as_f64().is_some_and(|v| v > 1.0) || !s["route"].is_null() || !s["anchor"].is_null()
+    async fn busy(&self, http: &reqwest::Client) -> Option<&str> {
+        let Ok(r) = http.get(format!("{}/api/state", self.server)).send().await else { return None };
+        let Ok(s) = r.text().await.map_err(drop).and_then(|t| serde_json::from_str::<Value>(&t).map_err(drop)) else { return None };
+        if !s["simulation"].is_null() {
+            return Some("nach der Simulation");
+        }
+        (s["values"]["sog"].as_f64().is_some_and(|v| v > 1.0) || !s["route"].is_null() || !s["anchor"].is_null()).then_some("im Hafen")
     }
 
     pub fn report(&self, text: &str, running: bool, failed: bool) {
@@ -156,8 +159,8 @@ impl Update {
             Command::new("sync").status()?;
             fs::rename(side, &target)?;
         }
-        if self.busy(&http).await {
-            return Ok(format!("{} liegt bereit, wird aber erst im Hafen eingespielt", r.version));
+        if let Some(when) = self.busy(&http).await {
+            return Ok(format!("{} liegt bereit, wird aber erst {when} eingespielt", r.version));
         }
         self.report(&format!("Startet {}", r.version), true, false);
         let started = self.point(&r.version);

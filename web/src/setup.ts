@@ -3,6 +3,7 @@ import { $, attempt, button, field, make, toast } from "./dom.ts";
 import { expert, expertSwitch } from "./expert.ts";
 import { row } from "./freshness.ts";
 import type { Origin, System } from "./origins.ts";
+import { recorded, type Simulation, type Snapshot } from "./live.ts";
 import { number, onDay } from "./plan.ts";
 import { programPart } from "./program.ts";
 import { access, api, GithubStore, setAccess } from "./sync.ts";
@@ -15,10 +16,20 @@ interface Config {
   charts: string[];
   chartDays: number;
   autoLog: boolean;
+  share: number;
+  record: boolean;
+}
+interface Recordings {
+  list: { name: string; size: number; end: number }[];
+  error: string | null;
 }
 /** Was „Boot“ von den anderen Teilen der Seite zeigt */
 interface Extras {
   origins: () => Origin[];
+}
+interface BoardExtras extends Extras {
+  /** Zur Ansicht „Fahrt“ */
+  watch: () => void;
 }
 const part = (title: string, ...children: (Node | string)[]) => make("details", {}, make("summary", { textContent: title }), ...children);
 const stand = (list: Origin[]) =>
@@ -29,15 +40,21 @@ const stand = (list: Origin[]) =>
 
 const NAMES: Record<string, string> = { forecast: "Vorhersage", logbook: "Logbuch", "chart fnc-de": "Seekarte Deutschland", "chart fnc-nl": "Seekarte Niederlande" };
 
-export function startBoardSetup(active: () => boolean, extras: Extras) {
+const CALM = { replay: null as string | null, wind: 13, from: 250, speed: 5.8, rate: 1 };
+
+export function startBoardSetup(active: () => boolean, extras: BoardExtras) {
   const box = $("setup");
   const state = make("ul", { className: "status" });
   const program = programPart();
+  const listeners = make("p", { className: "hint" });
+  let wish = { ...CALM };
 
   async function drawStatus() {
     if (!active()) return;
     const s = await api<System>("system").catch(() => null);
     if (!s) return state.replaceChildren(make("li", { className: "error", textContent: "Keine Verbindung zum Bordserver" }));
+    const n = s.share.clients;
+    listeners.textContent = !s.share.port ? "Ausgeschaltet" : s.share.error ? `Geht nicht: ${s.share.error}` : n === 0 ? "Gerade hört niemand zu" : n === 1 ? "1 Verbindung" : `${n} Verbindungen`;
     state.replaceChildren(
       ...Object.entries(s.status).map(([name, v]) => {
         const good = v.good ? (v.count ? `${number(v.count)} Sätze, zuletzt ${onDay(v.good)}` : `Stand ${onDay(v.good)}`) : "noch nichts";
@@ -50,12 +67,33 @@ export function startBoardSetup(active: () => boolean, extras: Extras) {
   setInterval(drawStatus, 2000);
 
   async function draw() {
-    let c: Config;
+    let c: Config, records: Recordings, running: Simulation | null;
     try {
-      c = await api<Config>("config");
+      let now: Snapshot;
+      [c, records, now] = await Promise.all([api<Config>("config"), api<Recordings>("recordings"), api<Snapshot>("state")]);
+      running = now.simulation;
     } catch (e) {
       return toast((e as Error).message);
     }
+    if (running) wish = { replay: running.replay, wind: running.wind, from: running.from, speed: running.speed, rate: running.rate };
+    const simulate = async (next: Partial<typeof CALM>, watch = false) => {
+      wish = { ...wish, ...next };
+      if (!(await attempt(api("simulation", "PUT", wish)))) return;
+      if (watch) extras.watch();
+      else void draw();
+    };
+    // Läuft sie schon, gilt jede Änderung sofort
+    const setting = (key: "wind" | "from" | "speed", max: number, step: number) => {
+      const i = make("input", { type: "number", min: "0", max: String(max), step: String(step), value: String(wish[key]) });
+      i.onchange = () => {
+        if (!Number.isFinite(i.valueAsNumber)) return;
+        wish[key] = i.valueAsNumber;
+        if (running) void simulate({});
+      };
+      return i;
+    };
+    const rate = make("select", {}, ...[1, 5, 20].map((n) => make("option", { value: String(n), textContent: n === 1 ? "echte Zeit" : `${n}-fach`, selected: n === wish.rate })));
+    rate.onchange = () => ((wish.rate = Number(rate.value)), running && void simulate({}));
     const save = () => void attempt(api("config", "PUT", c), "Gespeichert").then(draw);
     const value = (v: number, set: (v: number) => void, step: number) => {
       const i = make("input", { type: "number", min: "0", step: String(step), value: String(v) });
@@ -67,7 +105,7 @@ export function startBoardSetup(active: () => boolean, extras: Extras) {
       i.onchange = () => (set(i.checked), save());
       return i;
     };
-    const label = (s: Source) => (s.kind === "tcp" ? `Gateway ${s.address}` : s.kind === "udp" ? `Rundruf auf Port ${s.port}` : "Übungsbetrieb");
+    const label = (s: Source) => (s.kind === "tcp" ? `Gateway ${s.address}` : s.kind === "udp" ? `Rundruf auf Port ${s.port}` : "Startet mit der Simulation");
     const address = make("input", { type: "text", placeholder: "192.168.1.1:1000", ariaLabel: "Adresse und Port des Gateways" });
     const add = (s: Source) => (c.sources.push(s), save());
     const search = button("Bordnetz absuchen", async () => {
@@ -91,7 +129,25 @@ export function startBoardSetup(active: () => boolean, extras: Extras) {
       part("Instrumente",
       make("ul", { className: "plain" }, ...c.sources.map((s, i) => make("li", {}, label(s), button("✕", () => (c.sources.splice(i, 1), save()), { ariaLabel: `${label(s)} entfernen` })))),
       make("div", { className: "row" }, address, button("Hinzufügen", () => (/^[\w.-]+:\d+$/.test(address.value.trim()) ? add({ kind: "tcp", address: address.value.trim() }) : toast("Form: 192.168.1.1:1000")), { className: "main" })),
-      make("div", { className: "row" }, search, ...(c.sources.some((s) => s.kind === "udp") ? [] : [button("Rundruf 10110", () => add({ kind: "udp", port: 10110 }))]), ...(c.sources.some((s) => s.kind === "demo") ? [] : [button("Übungsbetrieb", () => add({ kind: "demo" }))])),
+      make("div", { className: "row" }, search, ...(c.sources.some((s) => s.kind === "udp") ? [] : [button("Rundruf 10110", () => add({ kind: "udp", port: 10110 }))])),
+      ),
+      part("Verteilen und aufzeichnen",
+      field("Im Bordnetz verteilen", `Für OpenCPN, AvNav und Navi-Apps: TCP, ${location.hostname}, Port ${c.share || 10110}`, check(c.share > 0, (v) => (c.share = v ? 10110 : 0))),
+      listeners,
+      field("Aufzeichnen", "Alles von den Instrumenten, höchstens 2 GB, danach weicht das Älteste", check(c.record, (v) => (c.record = v))),
+      ...(records.error ? [make("p", { className: "error", textContent: `Aufzeichnen geht nicht: ${records.error}` })] : []),
+      make("ul", { className: "plain recordings" }, ...records.list.map((r) => make("li", {}, make("span", { textContent: `${recorded(r.name)}, ${number(r.size / 1e6, 1)} MB` }), button("Abspielen", () => void simulate({ replay: r.name }, true)), make("a", { href: `api/recordings/${r.name}`, download: r.name, textContent: "Laden" })))),
+      make("p", { className: "hint", textContent: "Die Dateien bleiben auf dem Pi. Darin stehen eure Wege und eure MMSI, also nicht öffentlich weitergeben." }),
+      ),
+      part("Simulation",
+      make("p", { className: "hint", textContent: "Das Boot fährt die aktive Route ab, ohne Route eine Runde vor Kiel. Die Instrumente schweigen so lange, Track und Logbuch bleiben unberührt. Angeschlossene Programme bekommen die erfundenen Werte ebenfalls." }),
+      field("Wind, kn", "", setting("wind", 60, 1)),
+      field("Wind aus, °", "", setting("from", 360, 5)),
+      field("Fahrt, kn", "Hängt nicht vom Wind ab", setting("speed", 12, 0.1)),
+      field("Zeitraffer", "", rate),
+      running
+        ? button("Simulation beenden", () => void attempt(api("simulation", "DELETE"), "Wieder die Instrumente").then(draw))
+        : button("Simulation starten", () => void simulate({ replay: null }, true), { className: "main" }),
       ),
       part("Alarme",
       field("Tiefe unter, m", "0 = aus", value(c.limits.depth, (v) => (c.limits.depth = v), 0.1)),

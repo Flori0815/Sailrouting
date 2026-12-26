@@ -175,6 +175,16 @@ pub struct Snapshot {
     pub ships: Vec<Ship>,
     pub alarms: Vec<Alarm>,
     pub sensors: BTreeMap<&'static str, Sensor>,
+    /// Läuft gerade eine Simulation, dann stammt alles hier aus ihr
+    pub simulation: Option<Simulation>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Simulation {
+    #[serde(flatten)]
+    pub setup: crate::demo::Setup,
+    /// Aufzeichnung zu Ende
+    pub over: bool,
 }
 
 struct Target {
@@ -438,6 +448,7 @@ impl State {
             ships,
             alarms,
             sensors: self.sensors(now),
+            simulation: None,
         }
     }
 }

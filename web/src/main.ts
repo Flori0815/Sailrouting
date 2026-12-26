@@ -81,7 +81,7 @@ const planner = startPlanner({
       }
     : null,
 });
-const live = board ? startLive({ sheet, client, settings: planner.settings, active: () => view === "drive", explain: (id) => freshness?.show(id) }) : null;
+const live = board ? startLive({ sheet, client, settings: planner.settings, active: () => view === "drive", explain: (id) => freshness?.show(id), switched: () => (setup.refresh(), freshness?.bar()) }) : null;
 
 // Stand der Tiefen und des Abgleichs für „Woher kommt das?“
 let depths: string | null = null;
@@ -124,7 +124,7 @@ const brief: ReturnType<typeof startBrief> | null = startBrief({
 const extras = { origins: () => freshness!.list() };
 const log = startLog(() => store, sheet, () => view === "log");
 const setup = board
-  ? startBoardSetup(() => view === "setup", extras)
+  ? startBoardSetup(() => view === "setup", { ...extras, watch: () => go("drive") })
   : startHomeSetup(() => {
       store = shelf();
       void attempt(check()).then(() => planner.refresh());

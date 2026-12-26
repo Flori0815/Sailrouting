@@ -1,7 +1,8 @@
 use bord::ais::encode;
-use bord::demo::{date, iso, sentences};
+use bord::demo::{date, iso, Boat, Event, Setup};
 use bord::geo::{approach, wrap, Pos};
 use bord::nmea::{days, sentence, Key, Message, Reader};
+use bord::record::{read, Recorder};
 use bord::state::{Active, Anchor, Limits, Marks, State};
 
 fn near(a: f64, b: f64, tolerance: f64) {
@@ -159,18 +160,108 @@ fn alarms() {
 }
 
 #[test]
-fn demo_is_readable() {
-    let (mut s, mut r) = (State::default(), Reader::default());
+fn simulation_is_readable() {
+    let (mut s, mut r, mut boat, setup) = (State::default(), Reader::default(), Boat::new(Boat::home(), 1.8e9), Setup::default());
     for t in 0..30 {
-        for line in sentences(t as f64, 1.8e9 + t as f64) {
+        let to = boat.round();
+        for line in boat.step(&setup, Some((to, false))) {
+            assert!(!line.contains("RMC") || line.contains(",E,S*"), "als Simulation gekennzeichnet: {line}");
             s.apply(r.read(&line).unwrap_or_else(|| panic!("{line}")), t as f64);
         }
     }
     let snap = s.snapshot(29.5, 0.0);
-    near(snap.time, 1.8e9 + 29.5, 1.1);
-    assert_eq!(snap.ships.len(), 3);
+    near(snap.time, 1.8e9 + 30.5, 1.1);
+    assert_eq!((snap.ships.len(), snap.alarms.len()), (3, 0));
     near(snap.values.tws.unwrap(), 13.0, 2.5);
     near(wrap(snap.values.twd.unwrap() - 250.0), 0.0, 8.0);
+}
+
+/// Das ausgedachte Boot fährt eine Route mit scharfem Knick bis zum Ende, auch südlich und westlich von null
+#[test]
+fn simulation_follows_the_route() {
+    for (lat, lon) in [(54.5, 10.3), (-0.0001, -0.0001)] {
+        for rate in [1, 5, 20] {
+            let at = |n: f64, e: f64| Pos { lat, lon }.moved(0.0, n).moved(90.0, e);
+            let points = vec![at(0.0, 0.0), at(0.5, 0.0), at(0.1, 0.1), at(0.1, 0.6)];
+            let setup = Setup { rate, speed: 12.0, ..Default::default() };
+            let (mut s, mut r, mut boat) = (State::default(), Reader::default(), Boat::new(points[0], 1.8e9));
+            s.marks.route = Some(Active { name: "Zickzack".into(), points: points.clone(), leg: 0, from: None });
+            let mut off = 0f64;
+            for t in 0..1200 / rate {
+                let leg = s.marks.route.as_ref().unwrap().leg;
+                for line in boat.step(&setup, Some((points[leg], leg == 3))) {
+                    s.apply(r.read(&line).unwrap(), t as f64);
+                }
+                s.advance(t as f64);
+                off = off.max(s.snapshot(t as f64, 0.0).steer.unwrap().xte.abs());
+            }
+            let now = f64::from(1200 / rate - 1);
+            assert_eq!(s.marks.route.as_ref().unwrap().leg, 3);
+            near(boat.pos.distance(points[3]), 0.0, 0.03);
+            near(s.values(now).pos.unwrap().distance(boat.pos), 0.0, 0.001);
+            assert_eq!(s.values(now).sog, Some(0.0));
+            assert!(off < 0.15, "{off} sm neben der Linie");
+        }
+    }
+}
+
+#[test]
+fn simulation_raises_alarms() {
+    let run = |e: Event| {
+        let (mut s, mut r, mut boat, setup) = (State::default(), Reader::default(), Boat::new(Boat::home(), 1.8e9), Setup::default());
+        let mut heard = vec![];
+        let mut strong = 0f64;
+        for t in 0..100 {
+            if t == 10 {
+                boat.cause(e);
+            }
+            let to = boat.round();
+            for line in boat.step(&setup, Some((to, false))) {
+                s.apply(r.read(&line).unwrap(), t as f64);
+            }
+            let snap = s.snapshot(t as f64, 0.0);
+            strong = strong.max(snap.values.tws.unwrap());
+            heard.extend(snap.alarms.into_iter().map(|a| a.id));
+        }
+        heard.dedup();
+        (heard, strong)
+    };
+    assert_eq!(run(Event::Shallow).0, ["depth"]);
+    assert_eq!(run(Event::Gps).0, ["gps"]);
+    assert_eq!(run(Event::Collision).0, ["ais-211000009"]);
+    let (heard, strong) = run(Event::Gust);
+    assert!(heard.is_empty());
+    near(strong, 19.5, 0.5);
+}
+
+#[test]
+fn recordings() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = |r: &Recorder| r.list().into_iter().map(|r| r.name).collect::<Vec<_>>();
+    let line = |i: u32| sentence('$', &format!("IIDPT,{i}.0,0.4")).trim().to_string();
+    let mut r = Recorder::new(dir.path().join("nmea"));
+    for i in 0..100 {
+        r.write(&line(i), 1.8e9 + f64::from(i));
+    }
+    // Strom weg nach dem letzten Sichern: Was gesichert war, bleibt lesbar
+    let name = &file(&r)[0];
+    assert_eq!(name, "20270115T080000Z.nmea.gz");
+    let torn: Vec<_> = read(&r.path(name).unwrap()).unwrap().collect();
+    assert_eq!((torn.len(), &torn[90]), (91, &(1.8e9 + 90.0, line(90))));
+    r.close();
+    assert_eq!(read(&r.path(name).unwrap()).unwrap().count(), 100);
+    // Neue Datei nach 6 h, und wenn das GPS die Uhr zurückstellt
+    r.write(&line(1), 1.8e9 + 21_600.0);
+    r.write(&line(1), 1.8e9);
+    assert_eq!(file(&r), ["20270115T140000Z.nmea.gz", "20270115T080000Z_2.nmea.gz", "20270115T080000Z.nmea.gz"]);
+    r.close();
+    for bad in ["../config.json", "..", "", ".nmea.gz", "x/../20270115T080000Z.nmea.gz"] {
+        assert!(r.path(bad).is_none(), "{bad}");
+    }
+    // Kein Platz: Das Älteste weicht
+    let mut r = Recorder::with_space(dir.path().join("nmea"), 1);
+    r.write(&line(1), 1.9e9);
+    assert_eq!((file(&r).len(), r.error), (1, None));
 }
 
 #[test]

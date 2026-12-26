@@ -170,7 +170,7 @@ fn decode(payload: &str, fill: usize, own: bool) -> Option<Report> {
     Some(r)
 }
 
-/// Positionsmeldung Klasse B und Name, für Übungsbetrieb und Prüfungen
+/// Positionsmeldung Klasse B und Name, für Simulation und Prüfungen
 pub fn encode(mmsi: u32, pos: Pos, sog: f64, cog: f64, name: &str) -> [String; 2] {
     let mut bits: Vec<u8> = vec![];
     let mut put = |v: u32, n: usize| bits.extend((0..n).rev().map(|i| (v >> i & 1) as u8));

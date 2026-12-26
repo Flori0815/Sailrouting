@@ -38,6 +38,8 @@ export interface System {
   forecast: { made: number; shipped: boolean };
   /** Ist ein Repo für den Abgleich eingerichtet? */
   synced: boolean;
+  /** Verteiler für andere Programme im Bordnetz */
+  share: { port: number; clients: number; error: string | null };
 }
 export type Sensors = Record<string, { from: string; age: number }>;
 
@@ -151,9 +153,9 @@ export function origins(k: Known): Origin[] {
       const age = s?.age ?? null;
       out.push({
         id: name, group: "Boot", name: title, maker: "Instrumente an Bord", path: ["Geber", s?.from ?? "Gateway", "Pi", "dieser Bildschirm"], note,
-        now: s ? (s.from === "Übungsbetrieb" ? "Übungsbetrieb: ausgedachte Fahrt, nicht euer Boot" : `Über ${s.from}`) : "Seit dem Start nichts empfangen",
+        now: s ? (s.from === "Simulation" ? "Simulation, nicht euer Boot" : `Über ${s.from}`) : "Seit dem Start nichts empfangen",
         // AIS schweigt auch, wenn einfach niemand in der Nähe ist
-        age, since: "Messung", state: age === null ? "off" : s.from === "Übungsbetrieb" ? "old" : name === "ais" ? rate(age, 180, 1e9) : rate(age, 5, 10),
+        age, since: "Messung", state: age === null ? "off" : s.from === "Simulation" ? "old" : name === "ais" ? rate(age, 180, 1e9) : rate(age, 5, 10),
       });
     }
   }
@@ -179,7 +181,7 @@ export function digest(list: Origin[], board: boolean): { name: string; text: st
   const out = [weather.state === "good" ? line("Wetter", wind) : line(weather.id === "wind" ? "Wetter" : weather.name, weather)];
   if (board) {
     const gps = list.find((o) => o.id === "position");
-    if (gps) out.push(line("GPS", gps, gps.now.startsWith("Übung") ? "Übung" : undefined));
+    if (gps) out.push(line("GPS", gps, gps.now.startsWith("Simulation") ? "Simulation" : undefined));
     out.push(line("Karte", list.find((o) => o.id === "chart")!, list.find((o) => o.id === "chart")!.now.startsWith("Vom Pi") ? "an Bord" : "online"));
   }
   const sync = list.find((o) => o.id === "sync")!;

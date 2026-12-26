@@ -5,7 +5,7 @@ import type { Client } from "./client.ts";
 import { $, attempt, button, make, renew } from "./dom.ts";
 import { circle, dot, line, marker, spot, type Feature, type Sheet } from "./map.ts";
 import { ago, type Sensors } from "./origins.ts";
-import { at, bearing, duration, number, SAILS } from "./plan.ts";
+import { at, bearing, duration, number, onDay, SAILS } from "./plan.ts";
 import { api } from "./sync.ts";
 import type { Pos, Settings, Target } from "./types.ts";
 
@@ -44,7 +44,19 @@ export interface Snapshot {
   ships: Ship[];
   alarms: { id: string; text: string; quiet: boolean }[];
   sensors: Sensors;
+  simulation: Simulation | null;
 }
+export interface Simulation {
+  replay: string | null;
+  wind: number;
+  from: number;
+  speed: number;
+  rate: number;
+  over: boolean;
+}
+/** Beginn einer Aufzeichnung aus ihrem Namen, 20261226T140500Z.nmea.gz */
+export const recorded = (name: string) => onDay(Date.parse(name.replace(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z.*/, "$1-$2-$3T$4:$5:$6Z")) / 1000);
+const EVENTS = { gust: "Böe", shallow: "Flach", collision: "Kollision", gps: "GPS weg" };
 
 const DEPTH = { surface: "Wassertiefe", keel: "Unter dem Kiel", sensor: "Unter dem Geber" };
 /** Farben der Zeiger in der Windrose */
@@ -62,9 +74,11 @@ export interface Host {
   active: () => boolean;
   /** Herkunft eines Werts zeigen */
   explain: (id: string) => void;
+  /** Simulation begonnen oder beendet */
+  switched: () => void;
 }
 
-export function startLive({ sheet, client, settings, active, explain }: Host) {
+export function startLive({ sheet, client, settings, active, explain, switched }: Host) {
   const map = sheet.map;
   let last: Snapshot | null = null;
   let more = false;
@@ -88,6 +102,7 @@ export function startLive({ sheet, client, settings, active, explain }: Host) {
       if (!data) return;
       last = JSON.parse(data);
       heard = performance.now();
+      drawSimulation();
       draw();
     };
     socket.onclose = () => setTimeout(connect, 1500);
@@ -127,6 +142,28 @@ export function startLive({ sheet, client, settings, active, explain }: Host) {
   }
   void client.ready.then(() => setInterval(() => active() && void compare(), 2000), () => {});
 
+  // Simulation: ein Streifen über jeder Ansicht, solange sie läuft
+  let shown = "null";
+  function drawSimulation() {
+    const s = last?.simulation ?? null;
+    const key = JSON.stringify(s && [s.replay, s.over, expert()]);
+    if (key === shown) return;
+    if (!s || !shown.startsWith(`[${JSON.stringify(s.replay)}`)) {
+      past = [];
+      void loadPast();
+      switched();
+    }
+    shown = key;
+    const strip = $("simulation");
+    strip.hidden = !s;
+    if (!s) return strip.replaceChildren();
+    strip.replaceChildren(
+      make("b", { textContent: !s.replay ? "Simulation, nicht euer Boot" : s.over ? "Aufzeichnung zu Ende" : `Aufzeichnung von ${recorded(s.replay)}` }),
+      ...(expert() && !s.replay ? Object.entries(EVENTS).map(([id, name]) => button(name, () => void attempt(api(`simulation/${id}`, "POST"), `${name} ausgelöst`))) : []),
+      button("Beenden", () => void attempt(api("simulation", "DELETE"), "Wieder die Instrumente")),
+    );
+  }
+
   // Zeichnen
 
   function draw() {
@@ -158,7 +195,12 @@ export function startLive({ sheet, client, settings, active, explain }: Host) {
     sheet.set("vectors", vectors);
     if (!p) return void boat.remove();
     boat.setLngLat(spot(p)).setRotation(v!.heading ?? v!.cog ?? 0).addTo(map);
-    if (past.length && away(past[past.length - 1], p) > 0.02) past.push(p);
+    const step = past.length ? away(past[past.length - 1], p) : 0;
+    // Eine neue Route beginnt in der Simulation an ihrem Anfang
+    if (last?.simulation && step > 0.5) {
+      past = [p];
+      void loadPast();
+    } else if (step > 0.02) past.push(p);
     if (on && follow) map.easeTo({ center: spot(p), bearing: courseUp ? (v!.cog ?? map.getBearing()) : 0, offset: courseUp ? [0, map.getContainer().clientHeight / 5] : [0, 0], duration: 450, easing: (t) => t });
   }
 
@@ -315,6 +357,7 @@ export function startLive({ sheet, client, settings, active, explain }: Host) {
     here: () => last?.values.pos ?? null,
     simplify() {
       if (!expert()) [more, courseUp] = [false, false];
+      drawSimulation();
       mark();
       draw();
     },
