@@ -2,14 +2,32 @@
 <html lang="de">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Törnplaner Obrigado</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Obrigado</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M15 3v20H5zM17 8l9 15h-9zM4 25h24l-4 5H8z' fill='%230f4a96'/></svg>" />
     <script type="module" src="/src/main.ts"></script>
   </head>
   <body>
-    <div id="map" aria-label="Seekarte"></div>
+    <nav id="rail" aria-label="Ansichten">
+      <button type="button" data-go="drive" class=board-only><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c4 5 4 12 3 18H9C8 14 8 7 12 2z"/></svg>Fahrt</button>
+      <button type="button" data-go="plan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19c6 0 3-8 8-8s3-6 8-6M4 19h.01M20 5h.01" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>Törn</button>
+      <button type="button" data-go="log"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h12l2 2v16H5zM8 8h8M8 12h8M8 16h5" fill="none" stroke="currentColor" stroke-width="2"/></svg>Logbuch</button>
+      <button type="button" data-go="setup"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4.500v5M9 14.500v5" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"/></svg>Mehr</button>
+      <button type="button" id="night" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14A8.500 8.500 0 0 1 10 4a8.500 8.500 0 1 0 10 10z"/></svg>Nacht</button>
+    </nav>
+    <main id="chart">
+      <div id="map" aria-label="Seekarte"></div>
+      <ul id="alarms" class="board-only" aria-live="assertive"></ul>
+      <div id="tools">
+        <button type="button" id="follow" aria-pressed="true">Boot</button>
+        <button type="button" id="course-up" aria-pressed="false">Kurs oben</button>
+        <button type="button" id="mob">MOB</button>
+      </div>
+      <p id="toast" role="status" hidden></p>
+    </main>
     <aside id="panel">
+      <div id="live" data-view="drive"></div>
+      <div data-view="plan">
       <header>
         <h1>Törnplaner Obrigado</h1>
         <p id="status" role="status">Karte und Vorhersage werden geladen …</p>
@@ -23,6 +41,7 @@
           <button id="turn" type="button">Umkehren</button>
           <button id="zone" type="button">Sperrfläche zeichnen</button>
         </div>
+        <div id="zones" class="row"></div>
         <p id="hint" class="hint" hidden></p>
         <label class="field" for="departure">Abfahrt <input id="departure" type="datetime-local" step="900" /></label>
       </section>
@@ -52,8 +71,20 @@
         <p><strong>Nicht zur Navigation.</strong> Die Route ist ein Vorschlag aus Vorhersage und Rechenmodell. Betonnung, Verkehrstrennungsgebiete, Schutzzeiten und Wasserstand kennt sie nicht.</p>
         <p>Karte: <a href="https://freenauticalchart.net/">freenauticalchart.net</a> aus Daten des BSH, auch für die Tiefen. Wind und Wellen: Deutscher Wetterdienst, bearbeitet. Strom: Data provided by BSH, CC BY 4.0, bearbeitet. Fahrt des Boots: <a href="https://flori0815.github.io/SailSim/">SailSim</a>. <a href="lizenzen.txt">Lizenzen</a></p>
       </footer>
+      </div>
+      <div data-view="log">
+        <h1>Logbuch</h1>
+        <p id="log-off">Das Logbuch liegt in deinem privaten Repo. Unter „Mehr“ verbindest du diese Seite damit.</p>
+        <div id="log-on" hidden>
+          <div class="row"><input id="log-text" type="text" placeholder="Was ist passiert?" aria-label="Freier Eintrag" /><button id="log-add" type="button" class="main">Eintragen</button></div>
+          <div id="log-ask" hidden></div>
+          <div id="log-pick"></div>
+          <div id="log-days"></div>
+        </div>
+      </div>
+      <div id="setup" data-view="setup"></div>
     </aside>
-    <div id="dock" hidden>
+    <div id="dock">
       <div id="layers" role="group" aria-label="Wetter auf der Karte"></div>
       <div id="gauges"></div>
       <div id="strip"></div>

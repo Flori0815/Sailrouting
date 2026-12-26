@@ -14,6 +14,7 @@ const data: Connect.NextHandleFunction = (req, res, next) => {
 
 export default defineConfig({
   base: "./",
+  build: { target: "es2022", chunkSizeWarningLimit: 1500 },
   worker: { format: "es" },
   plugins: [
     {
@@ -29,7 +30,7 @@ export default defineConfig({
       apply: "build",
       generateBundle() {
         const own = here("../THIRD_PARTY.md");
-        const text = (existsSync(own) ? readFileSync(own, "utf8") : "") + "\n# Leaflet\n\n" + readFileSync(here("node_modules/leaflet/LICENSE"), "utf8");
+        const text = (existsSync(own) ? readFileSync(own, "utf8") : "") + "\n# MapLibre GL JS\n\n" + readFileSync(here("node_modules/maplibre-gl/LICENSE.txt"), "utf8");
         this.emitFile({ type: "asset", fileName: "lizenzen.txt", source: text });
       },
     },

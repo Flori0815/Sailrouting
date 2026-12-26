@@ -74,12 +74,30 @@ export interface ForecastIndex {
   grids: Record<string, { start: number; hours: number[] }>;
 }
 
+/** Wahrer Wind und Wellen vom Bug aus */
+export interface TargetWind {
+  tws: number;
+  twa: number;
+  hs: number;
+  tp: number;
+  waves: number;
+  limits: Settings["limits"];
+}
+/** Was die Polare dazu sagt; `sail` leer: nicht segelbar */
+export interface Target {
+  speed: number;
+  heel: number;
+  sail: string;
+}
+
 export type Job =
   | { id: number; kind: "plan"; request: Request }
+  | { id: number; kind: "target"; wind: TargetWind }
   | { id: number; kind: "field"; places: Float64Array; time: number };
 
 export type Answer =
   | { kind: "ready"; forecast: ForecastIndex }
   | { kind: "failed"; error: string }
   | { id: number; kind: "plan"; plan?: Plan; error?: string }
+  | { id: number; kind: "target"; target: Target }
   | { id: number; kind: "field"; values: Float32Array };

@@ -1,0 +1,59 @@
+# Baut die Fassung für den Pi und legt sie als Release ab. Der Pi sucht alle 30 min danach.
+name: Release
+on:
+  push:
+    branches: [main]
+    paths: ["bord/**", "router/**", "web/**", "data/**", ".github/workflows/release.yml", ".github/actions/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  seite:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: web/dist
+
+  server:
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+    # Gegen die glibc von Debian 12 gebaut läuft es auf Raspberry Pi OS 12 und 13
+    container: rust:1-bookworm
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --release --locked && cargo build --release --locked
+        working-directory: bord
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bord
+          path: bord/target/release/bord
+
+  release:
+    needs: [seite, server]
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: teile
+      - run: |
+          version=$(date -u +%Y.%m.%d-%H%M)
+          file=obrigado-bord-arm64.tar.gz
+          mkdir paket && mv teile/web paket/web && mv teile/bord/bord paket/bord && chmod 755 paket/bord
+          tar -czf "$file" -C paket .
+          jq -n --arg v "$version" --arg f "$file" --arg s "$(sha256sum "$file" | cut -d' ' -f1)" '{version: $v, file: $f, sha256: $s}' > version.json
+          gh release create "v$version" "$file" version.json --target "$GITHUB_SHA" --title "Plotter $version" --notes "Fassung für den Raspberry Pi an Bord, holt sich der Pi von selbst."
+          gh release list --limit 100 --json tagName --jq '.[5:][].tagName' | while read -r old; do gh release delete "$old" --yes --cleanup-tag; done

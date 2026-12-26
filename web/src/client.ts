@@ -1,4 +1,4 @@
-import type { Answer, ForecastIndex, Job, Plan, Request } from "./types.ts";
+import type { Answer, ForecastIndex, Job, Plan, Request, Target, TargetWind } from "./types.ts";
 
 /** Gespräch mit dem Rechenfaden; eine Anfrage nach der anderen */
 export class Client {
@@ -32,6 +32,10 @@ export class Client {
     const a = await this.send<Extract<Answer, { kind: "plan" }>>({ id: ++this.last, kind: "plan", request });
     if (!a.plan) throw new Error(a.error);
     return a.plan;
+  }
+
+  async target(wind: TargetWind): Promise<Target> {
+    return (await this.send<Extract<Answer, { kind: "target" }>>({ id: ++this.last, kind: "target", wind })).target;
   }
 
   async field(places: Float64Array, time: number): Promise<Float32Array> {

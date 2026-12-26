@@ -1,4 +1,4 @@
-import L from "leaflet";
+import type { Map as Chart } from "maplibre-gl";
 
 export type Kind = "wind" | "current" | "waves";
 type Ask = (places: Float64Array, time: number) => Promise<Float32Array>;
@@ -7,27 +7,21 @@ const RAD = Math.PI / 180;
 const INK = { wind: "#0e3d7e", current: "#00695a", waves: "#5a3a9e" };
 
 /** Pfeile und Fiedern für Wind, Strom oder Wellen, auf einem festen Raster des Bildschirms */
-export class Glyphs extends L.Layer {
-  private canvas = L.DomUtil.create("canvas", "glyphs");
+export class Glyphs {
+  private canvas = document.createElement("canvas");
   private kind: Kind | null = null;
   private time = 0;
   private run = 0;
-  private ask: Ask;
-  private sheet?: L.Map;
 
-  constructor(ask: Ask) {
-    super();
-    this.ask = ask;
-  }
-
-  onAdd(map: L.Map): this {
-    this.sheet = map;
-    map.getPane("overlayPane")!.appendChild(this.canvas);
-    this.canvas.style.position = "absolute";
-    this.canvas.style.pointerEvents = "none";
-    map.on("moveend zoomend resize", this.draw, this);
-    map.on("zoomstart", this.clear, this);
-    return this;
+  constructor(
+    private map: Chart,
+    private ask: Ask,
+  ) {
+    this.canvas.className = "glyphs";
+    map.getCanvasContainer().append(this.canvas);
+    map.on("moveend", () => void this.draw());
+    map.on("resize", () => void this.draw());
+    map.on("movestart", () => this.clear());
   }
 
   show(kind: Kind | null, time: number) {
@@ -44,35 +38,33 @@ export class Glyphs extends L.Layer {
 
   private async draw() {
     const run = ++this.run;
-    const { kind, sheet: map } = this;
-    if (!map) return;
+    const { kind, map } = this;
     if (!kind) return this.clear();
-    const size = map.getSize();
-    const step = size.x < 600 ? 52 : 64;
-    const spots: L.Point[] = [];
+    const box = map.getContainer();
+    const [wide, high] = [box.clientWidth, box.clientHeight];
+    const step = wide < 600 ? 52 : 64;
     // An der Karte verankert, damit die Pfeile beim Schieben an ihrem Ort bleiben
-    const origin = map.project(map.getBounds().getNorthWest());
-    for (let y = step - (((origin.y % step) + step) % step); y < size.y; y += step) {
-      for (let x = step - (((origin.x % step) + step) % step); x < size.x; x += step) spots.push(L.point(x, y));
-    }
-    const places = new Float64Array(spots.flatMap((p) => ((q) => [q.lat, q.lng])(map.containerPointToLatLng(p))));
-    const values = await this.ask(places, this.time);
+    const origin = map.project([0, 50]);
+    const from = (v: number) => ((v % step) + step) % step;
+    const spots: [number, number][] = [];
+    for (let y = from(origin.y); y < high; y += step) for (let x = from(origin.x); x < wide; x += step) spots.push([x, y]);
+    const values = await this.ask(new Float64Array(spots.flatMap((p) => ((q) => [q.lat, q.lng])(map.unproject(p)))), this.time);
     if (run !== this.run) return;
     const scale = window.devicePixelRatio || 1;
-    this.canvas.width = size.x * scale;
-    this.canvas.height = size.y * scale;
-    this.canvas.style.width = `${size.x}px`;
-    L.DomUtil.setPosition(this.canvas, map.containerPointToLayerPoint([0, 0]));
+    this.canvas.width = wide * scale;
+    this.canvas.height = high * scale;
+    this.canvas.style.width = `${wide}px`;
     const g = this.canvas.getContext("2d")!;
     g.scale(scale, scale);
-    spots.forEach((p, i) => {
+    const tilt = -map.getBearing() * RAD;
+    spots.forEach(([x, y], i) => {
       const v = values.subarray(9 * i, 9 * i + 9);
       if (Number.isNaN(v[0]) || (kind !== "wind" && !v[8])) return;
       g.save();
-      g.translate(p.x, p.y);
-      if (kind === "wind") barb(g, Math.hypot(v[0], v[1]), Math.atan2(v[1], v[0]) + Math.PI);
-      else if (kind === "current") arrow(g, INK.current, Math.hypot(v[3], v[4]), Math.atan2(v[4], v[3]), 13, (s) => (s < 0.15 ? "" : s.toFixed(1).replace(".", ",")));
-      else arrow(g, INK.waves, v[5], v[7] * RAD + Math.PI, 11, (s) => (s < 0.1 ? "" : s.toFixed(1).replace(".", ",")));
+      g.translate(x, y);
+      if (kind === "wind") barb(g, Math.hypot(v[0], v[1]), Math.atan2(v[1], v[0]) + Math.PI + tilt);
+      else if (kind === "current") arrow(g, INK.current, Math.hypot(v[3], v[4]), Math.atan2(v[4], v[3]) + tilt, 13, (s) => (s < 0.15 ? "" : s.toFixed(1).replace(".", ",")));
+      else arrow(g, INK.waves, v[5], v[7] * RAD + Math.PI + tilt, 11, (s) => (s < 0.1 ? "" : s.toFixed(1).replace(".", ",")));
       g.restore();
     });
   }

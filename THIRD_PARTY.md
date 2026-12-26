@@ -5,4 +5,6 @@
 - **Wind und Wellen:** Deutscher Wetterdienst (ICON-D2, ICON-EU, CWAM, EWAM, GWAM), CC BY 4.0. Umgerechnet auf ein regelmäßiges Gitter und gerundet.
 - **Karte außerhalb:** © OpenStreetMap-Mitwirkende, ODbL.
 - **Fahrt des Boots:** `data/polar.json` aus [SailSim](https://github.com/Flori0815/SailSim).
-- Rust: serde, serde_json, wasm-bindgen (MIT oder Apache-2.0). Leaflet (BSD-2-Clause, unten).
+- Router: serde, serde_json, wasm-bindgen (MIT oder Apache-2.0).
+- Oberfläche: MapLibre GL JS (BSD-3-Clause, unten).
+- Bordserver: Rust-Bibliotheken laut `bord/Cargo.lock`, SQLite (gemeinfrei). Die Seekarten für die Fahrt ohne Internet lädt jeder Pi selbst von freenauticalchart.net (CC0).

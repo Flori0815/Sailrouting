@@ -38,6 +38,17 @@ impl Router {
             .collect()
     }
 
+    /// Schnellstes Segel bei diesem Wind: Fahrt, Krängung und Segel als JSON.
+    /// Wind- und Wellenrichtung vom Bug aus
+    pub fn target(&self, tws: f64, twa: f64, hs: f64, tp: f64, waves: f64, limits: &str) -> Result<String, String> {
+        let limits = parse(limits)?;
+        let sea = crate::polar::Sea { hs, tp, from: waves };
+        let polar = &self.inner.polar;
+        let p = polar.slice(&limits, tws, twa, sea).best(0.0);
+        let sail = if p.speed > 0.0 { polar.sail(p.sail).0 } else { "" };
+        Ok(serde_json::json!({ "speed": p.speed, "heel": p.heel, "sail": sail }).to_string())
+    }
+
     pub fn plan(&mut self, request: &str) -> Result<String, String> {
         serde_json::to_string(&self.inner.plan(&parse(request)?)?).map_err(|e| e.to_string())
     }

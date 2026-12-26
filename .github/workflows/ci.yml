@@ -15,6 +15,15 @@ jobs:
       - run: cargo fmt --check && cargo test --release
         working-directory: router
 
+  # Auf derselben Architektur wie der Pi
+  bord:
+    runs-on: ubuntu-24.04-arm
+    container: rust:1-bookworm
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup component add rustfmt clippy && cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked
+        working-directory: bord
+
   seite:
     runs-on: ubuntu-latest
     steps:
@@ -25,5 +34,6 @@ jobs:
       - run: |
           npm install --no-save playwright
           npx playwright install --with-deps chromium
+          cargo build --locked --manifest-path ../bord/Cargo.toml
           npm run smoke
         working-directory: web

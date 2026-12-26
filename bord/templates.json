@@ -1,0 +1,28 @@
+{"groups":[
+{"name":"Fahrt","items":[
+{"id":"leinen_los","label":"Leinen los","type":"ereignis","text":"Leinen los."},
+{"id":"segel","label":"Segel gesetzt","type":"segeln","text":"Segel gesetzt: {segel}.","ask":[{"key":"segel","label":"Segel","choices":["Groß + Fock","Groß","Fock","Groß + Code 0","Code 0"]}]},
+{"id":"reff","label":"Reff","type":"segeln","text":"{reff}. Reff eingebunden.","ask":[{"key":"reff","label":"Reff","choices":["1","2"]}]},
+{"id":"reff_aus","label":"Reff raus","type":"segeln","text":"Reff ausgeschüttelt."},
+{"id":"segel_runter","label":"Segel runter","type":"segeln","text":"Segel geborgen."},
+{"id":"motor_an","label":"Motor an","type":"motor","text":"Motor an."},
+{"id":"motor_aus","label":"Motor aus","type":"motor","text":"Motor aus."}]},
+{"name":"Hafen, Anker","items":[
+{"id":"fest","label":"Festgemacht","type":"hafen","text":"Festgemacht in {hafen}.","ask":[{"key":"hafen","label":"Hafen, Liegeplatz","text":true}]},
+{"id":"anker_ab","label":"Anker gefallen","type":"anker","text":"Anker gefallen, {tiefe} m Wassertiefe, {kette} m Kette.","ask":[{"key":"tiefe","label":"Wassertiefe (m)","number":true},{"key":"kette","label":"Kette (m)","number":true}]},
+{"id":"anker_auf","label":"Anker auf","type":"anker","text":"Anker aufgenommen."}]},
+{"name":"Wetter","items":[
+{"id":"wetter","label":"Wetter","type":"wetter","text":"Wind {wdir} {bft} Bft, See {see}, Sicht {sicht}, {wolken}.","ask":[
+{"key":"wdir","label":"Windrichtung","choices":["N","NO","O","SO","S","SW","W","NW"]},
+{"key":"bft","label":"Windstärke (Bft)","choices":["0","1","2","3","4","5","6","7","8","9","10"]},
+{"key":"see","label":"See","choices":["ruhig","leicht","mäßig","grob","hoch"]},
+{"key":"sicht","label":"Sicht","choices":["gut","mäßig","schlecht","Nebel"]},
+{"key":"wolken","label":"Bewölkung","choices":["wolkenlos","heiter","wolkig","bedeckt","Regen"]}]},
+{"id":"baro","label":"Luftdruck","type":"wetter","text":"Luftdruck {hpa} hPa, {trend}.","ask":[{"key":"hpa","label":"hPa","number":true},{"key":"trend","label":"Tendenz","choices":["steigend","gleichbleibend","fallend","stark fallend"]}]}]},
+{"name":"Bord","items":[
+{"id":"wache","label":"Wachwechsel","type":"crew","text":"Wachwechsel."},
+{"id":"crew","label":"Crew an Bord","type":"crew","text":"Crew an Bord: {crew}.","ask":[{"key":"crew","label":"Namen","text":true}]},
+{"id":"tanken","label":"Getankt","type":"technik","text":"Getankt: {liter} l Diesel.","ask":[{"key":"liter","label":"Liter","number":true}]},
+{"id":"maschine","label":"Motorstunden","type":"technik","text":"Motorstunden: {h} h.","ask":[{"key":"h","label":"Stunden","number":true}]},
+{"id":"schaden","label":"Schaden","type":"technik","text":"Mangel: {text}.","ask":[{"key":"text","label":"Beschreibung","text":true}]}]}
+]}

@@ -1,4 +1,7 @@
-# Törnplaner Obrigado
+# Obrigado: Törnplaner und Plotter
+
+- **Homepage:** https://flori0815.github.io/Sailrouting/ mit Wetterrouting, ohne eigene Technik an Bord
+- **An Bord:** dieselbe Seite vom Raspberry Pi, dazu Seekarte offline, Instrumente, AIS, Alarme und Logbuch: [docs/plotter.md](docs/plotter.md)
 
 Wetterrouting nur für die Obrigado (Dehler 37 CR). Sucht die schnellste Route aus Wind, Seegang und Strom und sagt dazu, welche Segel wann stehen. Läuft ganz im Browser. **Nicht zur Navigation.**
 

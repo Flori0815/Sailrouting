@@ -1,0 +1,183 @@
+/**
+ * Bedient die Seite wie an Bord: echter Server im Übungsbetrieb, dazu die Homepage mit einem nachgestellten GitHub.
+ *   BORD=../bord/target/debug/bord node test/board.mjs [ordner für Bilder]
+ */
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { preview } from "vite";
+
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? "playwright");
+const root = resolve(import.meta.dirname, "..");
+const shots = process.argv[2];
+const data = mkdtempSync(join(tmpdir(), "bord-"));
+// Keine Karten und keine Homepage: Der Test läuft ohne Netz, wie auf See
+writeFileSync(join(data, "config.json"), JSON.stringify({ sources: [{ kind: "demo" }], charts: [], chartDays: 0 }));
+const bord = spawn(resolve(process.env.BORD ?? join(root, "../bord/target/debug/bord")), ["serve", "--data", data, "--web", join(root, "dist"), "--port", "8097", "--home", "http://127.0.0.1:9"], { stdio: "ignore" });
+const home = await preview({ root, preview: { port: 4312, host: "127.0.0.1" }, logLevel: "error" });
+const browser = await chromium.launch();
+
+async function open(url, setup = async () => {}) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, locale: "de-DE", timezoneId: "Europe/Berlin" });
+  page.setDefaultTimeout(15_000);
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.route(/freenauticalchart|openstreetmap/, (r) => r.abort());
+  await setup(page);
+  await page.goto(url);
+  return { page, errors };
+}
+const until = (page, id, text) => page.waitForFunction(([i, t]) => document.getElementById(i)?.textContent?.includes(t), [id, text], { timeout: 60_000 });
+const view = (page, name) => page.click(`#rail [data-go=${name}]`);
+const picture = (page, name) => shots && page.screenshot({ path: `${shots}/${name}.png` });
+const get = async (path) => (await fetch(`http://127.0.0.1:8097/api/${path}`)).json();
+
+async function onBoard() {
+  for (let i = 0; i < 100 && !(await get("system").catch(() => null)); i++) await new Promise((r) => setTimeout(r, 100));
+  const { page, errors } = await open("http://127.0.0.1:8097/");
+  await until(page, "live", "Polare");
+  assert.match(await page.textContent("#live"), /Fahrt ü. Grund\d+,\d/);
+
+  // Törn planen und an den Plotter geben
+  await view(page, "plan");
+  await page.locator("#points select").first().selectOption({ label: "Eigene Position" });
+  await until(page, "result", "Ankunft");
+  await page.click("text=Diese Route fahren");
+  await until(page, "live", "Am Ziel");
+  const route = (await get("state")).route;
+  assert.ok(route.points.length >= 2);
+  await page.waitForTimeout(800);
+  await picture(page, "route");
+
+  // Mensch über Bord: erst der zweite Tipp zählt
+  await page.click("#mob");
+  assert.equal((await get("state")).mob, null);
+  await page.click("#mob");
+  await page.waitForSelector("#alarms li");
+  assert.ok((await get("state")).mob);
+  await picture(page, "mob");
+  await page.locator("#alarms button").first().click();
+  await page.waitForFunction(() => ![...document.querySelectorAll("#alarms li")].some((l) => /über Bord/i.test(l.textContent) && !l.classList.contains("quiet")));
+  for (let i = 0; i < 2; i++) {
+    await page.click("text=MOB beenden");
+    await page.waitForTimeout(600);
+  }
+  assert.equal((await get("state")).mob, null);
+  await page.click("text=Route beenden");
+  await page.waitForFunction(() => !document.getElementById("live").textContent.includes("Am Ziel"));
+
+  // Logbuch
+  await view(page, "log");
+  await page.fill("#log-text", "Delfin <b>an</b> Backbord");
+  await page.click("#log-add");
+  await until(page, "log-days", "Delfin <b>an</b> Backbord");
+  const templates = await get("templates");
+  const asked = templates.groups.flatMap((g) => g.items).find((t) => t.ask?.[0]?.choices);
+  await page.locator("#log-pick").getByRole("button", { name: asked.label, exact: true }).click();
+  for (const q of asked.ask) {
+    if (q.choices) await page.locator("#log-ask .choices button").first().click();
+    else {
+      await page.locator("#log-ask input").fill("1013");
+      await page.click("#log-ask >> text=Weiter");
+    }
+  }
+  await page.waitForFunction((n) => document.querySelectorAll("#log-days li").length > n, 1);
+  const row = page.locator("#log-days li", { hasText: "Delfin" });
+  await row.getByRole("button").click();
+  await page.locator("#log-days textarea").fill("Zwei Delfine");
+  await page.click("#log-days >> text=Speichern");
+  await until(page, "log-days", "Zwei Delfine");
+  await picture(page, "logbuch");
+
+  // Einrichten
+  await view(page, "setup");
+  await page.getByLabel(/Tiefe unter/).fill("20");
+  await page.getByLabel(/Tiefe unter/).blur();
+  await page.waitForFunction(() => /tief/i.test(document.getElementById("alarms").textContent), null, { timeout: 10_000 });
+  assert.equal((await get("config")).limits.depth, 20);
+  await picture(page, "mehr");
+
+  // Fällt der Server aus, darf keine alte Lage stehen bleiben
+  await view(page, "drive");
+  bord.kill();
+  await until(page, "alarms", "Keine Verbindung");
+  assert.doesNotMatch(await page.textContent("#live"), /Fahrt ü. Grund\d/);
+  assert.deepEqual(errors, []);
+}
+
+/** Homepage mit Zugang zum privaten Repo */
+async function synced() {
+  const files = new Map([
+    ["templates.json", { groups: [{ name: "Fahrt", items: [{ id: "los", label: "Leinen los", type: "fahrt", text: "Leinen los." }] }] }],
+    ["entries/2026-07-01/080000_ab12cd34.json", { id: "ab12cd34", ts: "2026-07-01T08:00:00Z", type: "ereignis", text: "Eintrag vom Boot" }],
+    ["routes/11223344.json", { id: "11223344", name: "Vom Boot", points: [{ lat: 54.42, lon: 10.2 }, { lat: 54.6, lon: 10.4 }], zones: [] }],
+  ]);
+  const text = (v) => Buffer.from(JSON.stringify(v)).toString("base64");
+  const sha = (path) => Buffer.from(path + JSON.stringify(files.get(path))).toString("hex");
+  const { page, errors } = await open(home.resolvedUrls.local[0], async (p) => {
+    await p.route("https://api.github.com/**", (route) => {
+      const request = route.request();
+      const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
+      const send = (status, body) => route.fulfill({ status, headers, contentType: "application/json", body: JSON.stringify(body) });
+      if (request.method() === "OPTIONS") return send(200, {});
+      if (request.headers().authorization !== "Bearer geheim") return send(401, { message: "Bad credentials" });
+      const path = new URL(request.url()).pathname.replace("/repos/boot/log/", "");
+      if (path.startsWith("git/trees")) return send(200, { tree: [...files.keys()].map((f) => ({ path: f, sha: sha(f), type: "blob" })) });
+      if (path.startsWith("git/blobs")) return send(200, { content: text(files.get([...files.keys()].find((f) => path.endsWith(sha(f))))) });
+      const file = path.replace("contents/", "");
+      const body = request.postDataJSON();
+      if (files.has(file) && body.sha !== sha(file)) return send(409, { message: "sha passt nicht" });
+      if (request.method() === "DELETE") files.delete(file);
+      else files.set(file, JSON.parse(Buffer.from(body.content, "base64").toString()));
+      return send(200, {});
+    });
+  });
+  await view(page, "setup");
+  await page.getByLabel("Privates Repo").fill("boot/log");
+  await page.getByLabel("Zugangsschlüssel").fill("falsch");
+  await page.click("#setup >> text=Verbinden");
+  await until(page, "toast", "Bad credentials");
+  await page.getByLabel("Zugangsschlüssel").fill("geheim");
+  await page.click("#setup >> text=Verbinden");
+  await until(page, "setup", "Verbunden mit boot/log");
+
+  await view(page, "log");
+  await until(page, "log-days", "Eintrag vom Boot");
+  await page.click("text=Leinen los");
+  await until(page, "log-days", "Leinen los.");
+  await page.locator("#log-days li", { hasText: "vom Boot" }).getByRole("button").click();
+  await page.locator("#log-days textarea").fill("Berichtigt: ä ö ü ß");
+  await page.click("#log-days >> text=Speichern");
+  await until(page, "log-days", "ä ö ü ß");
+  assert.equal(files.get("entries/2026-07-01/080000_ab12cd34.json").text, "Berichtigt: ä ö ü ß");
+  const added = [...files].find(([, v]) => v.template_id === "los");
+  assert.match(added[0], /^entries\/\d{4}-\d\d-\d\d\/\d{6}_[0-9a-f]{8}\.json$/);
+
+  await view(page, "plan");
+  await page.locator("details", { has: page.locator("#saved") }).locator("summary").click();
+  await page.click("#saved >> text=Vom Boot");
+  assert.equal(await page.locator("#points li").count(), 2);
+  await page.fill("#save-name", "Von zu Hause");
+  await page.click("#save");
+  await until(page, "saved", "Von zu Hause");
+  assert.ok([...files.values()].some((v) => v.name === "Von zu Hause"));
+  assert.deepEqual(errors, []);
+}
+
+let failed = false;
+try {
+  await Promise.all([onBoard(), synced()]);
+  console.log("Bordbetrieb und Abgleich in Ordnung");
+} catch (e) {
+  failed = true;
+  console.error(e);
+} finally {
+  bord.kill();
+  await browser.close();
+  await home.close();
+  rmSync(data, { recursive: true, force: true });
+}
+process.exit(failed ? 1 : 0);

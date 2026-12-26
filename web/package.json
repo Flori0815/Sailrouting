@@ -7,14 +7,14 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "node --test test/unit.mjs",
-    "smoke": "node test/smoke.mjs"
-  },
-  "dependencies": {
-    "leaflet": "^1.9.4"
+    "smoke": "node test/smoke.mjs && node test/board.mjs"
   },
   "devDependencies": {
-    "@types/leaflet": "^1.9.12",
+    "@types/geojson": "^7946.0.16",
     "typescript": "^7.1.2",
     "vite": "^8.4.6"
+  },
+  "dependencies": {
+    "maplibre-gl": "^6.23.1"
   }
 }

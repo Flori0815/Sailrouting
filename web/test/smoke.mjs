@@ -46,6 +46,7 @@ async function desktop() {
   const { page, errors, context } = await open({ viewport: { width: 1360, height: 860 }, deviceScaleFactor: shots ? 2 : 1 });
   assert.match(await page.textContent("#status"), /DWD-Lauf .* reicht bis/);
   assert.ok((await page.locator("#table tbody tr").count()) > 2);
+  assert.equal(await page.locator("#rail [data-go=drive]").isVisible(), false, "Fahrt gibt es nur an Bord");
   await picture(page, "start");
 
   const before = await page.textContent("#gauges");
