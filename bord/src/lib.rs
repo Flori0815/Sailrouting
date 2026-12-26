@@ -5,7 +5,6 @@ pub mod ais;
 pub mod demo;
 pub mod feeds;
 pub mod geo;
-pub mod helper;
 pub mod logbook;
 pub mod nmea;
 pub mod sources;

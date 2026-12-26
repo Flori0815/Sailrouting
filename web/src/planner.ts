@@ -2,6 +2,7 @@
 import type { Marker } from "maplibre-gl";
 import { Client } from "./client.ts";
 import { $, attempt, button as knob, field, make } from "./dom.ts";
+import { expert } from "./expert.ts";
 import type { Glyphs, Kind } from "./glyphs.ts";
 import { HARBOURS, nameOf } from "./harbours.ts";
 import { area, dot, line, marker, spot, type Feature, type Sheet } from "./map.ts";
@@ -358,8 +359,25 @@ function drawResult(error: string) {
     make("div", { className: "big" }, make("strong", { textContent: duration(p.arrival - p.departure) }), make("span", { textContent: `Ankunft ${onDay(p.arrival)}` })),
     make("p", { className: "facts" }, facts.filter(Boolean).join(" · "), make("br"), `Wind bis ${number(p.maxWind)} kn, Böen ${number(p.maxGust)} kn, Wellen bis ${number(p.maxHs, 1)} m`),
     make("div", { className: `verdict ${level}` }, make("b", { textContent: VERDICTS[level] }), ...reasons.slice(0, 2).map((t) => make("span", { textContent: t })), ...(reasons.length > 2 ? [make("span", { textContent: `Und ${reasons.length - 2} weitere Hinweise im Überblick.` })] : [])),
+    ...(!expert() && custom() ? [make("p", { className: "hint custom", textContent: `Gerechnet mit ${custom()} aus dem Expertenmodus.` })] : []),
     make("div", { className: "row" }, make("button", { type: "button", className: "main", textContent: "Alles auf einen Blick", onclick: onward }), ...(drive && !play ? [go] : [])),
   );
+}
+
+/** Eigene Vorgaben sind ohne Expertenmodus nicht zu sehen, wirken aber weiter: dann steht es dabei */
+const custom = () => [JSON.stringify(store.settings) !== JSON.stringify(DEFAULTS) ? "euren Grenzen" : "", store.zones.length ? (store.zones.length === 1 ? "einer Sperrfläche" : `${store.zones.length} Sperrflächen`) : ""].filter(Boolean).join(" und ");
+/** Nach dem Umschalten des Expertenmodus: Ohne ihn darf nichts anbleiben, was man nicht mehr abschalten kann */
+function simplify() {
+  if (!expert()) {
+    if (mode !== "none") setMode("none");
+    layer = "wind";
+    $("dock").classList.remove("open");
+    if (play) pretend(false);
+  }
+  if (plan) drawResult("");
+  drawTrack();
+  drawStrip();
+  setTime(now);
 }
 
 const ride = () => attempt(drive!(routeName(), [...table.map((l) => l.from), goal()]));
@@ -381,7 +399,7 @@ function goal(): Pos {
 function drawTrack() {
   const on = plan && active() ? plan : null;
   boat.remove();
-  sheet.set("rings", on ? on.isochrones.flatMap(([, lines]) => lines.map((l) => line(l))) : []);
+  sheet.set("rings", on && expert() ? on.isochrones.flatMap(([, lines]) => lines.map((l) => line(l))) : []);
   const features: Feature[] = [];
   if (on) {
     const all = [...on.samples.map((s) => s.pos), goal()];
@@ -426,6 +444,7 @@ function drawLayers() {
   const used = [...new Set(table.map((l) => SAILS[l.sail].group))];
   const more = make("button", { type: "button", className: "more", textContent: $("dock").classList.contains("open") ? "Weniger" : "Mehr Werte" });
   more.onclick = () => ($("dock").classList.toggle("open"), drawLayers());
+  if (!expert()) return $("layers").replaceChildren();
   $("layers").replaceChildren(
     ...LAYERS.map(([kind, name]) => {
       const b = make("button", { type: "button", textContent: name, ariaPressed: String(kind === layer) });
@@ -714,6 +733,7 @@ const bench: Omit<Bench, "propose" | "now"> = {
 };
 
 return {
+  simplify,
   overview,
   trip,
   bench,

@@ -7,5 +7,5 @@
 - **Karte außerhalb:** © OpenStreetMap-Mitwirkende, ODbL.
 - **Fahrt des Boots:** `data/polar.json` aus [SailSim](https://github.com/Flori0815/SailSim).
 - Router: serde, serde_json, wasm-bindgen (MIT oder Apache-2.0).
-- Oberfläche: MapLibre GL JS (BSD-3-Clause), suncalc (BSD-2-Clause), Anthropic SDK (MIT), Texte unten.
+- Oberfläche: MapLibre GL JS (BSD-3-Clause), suncalc (BSD-2-Clause), Texte unten.
 - Bordserver: Rust-Bibliotheken laut `bord/Cargo.lock`, SQLite (gemeinfrei). Die Seekarten für die Fahrt ohne Internet lädt jeder Pi selbst von freenauticalchart.net (CC0).

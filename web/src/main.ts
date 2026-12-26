@@ -2,14 +2,14 @@ import "./style.css";
 import { Client } from "./client.ts";
 import { $, attempt, toast } from "./dom.ts";
 import { Glyphs } from "./glyphs.ts";
-import { startAsk } from "./ask.ts";
 import { startBrief } from "./brief.ts";
+import { expertSwitch, onExpert } from "./expert.ts";
 import { startFreshness } from "./freshness.ts";
-import { startHelper } from "./helper.ts";
 import { fromLink } from "./link.ts";
 import { startLive } from "./live.ts";
 import type { System } from "./origins.ts";
 import { startLog } from "./log.ts";
+import { offer } from "./offer.ts";
 import { ONLINE, Sheet, type ChartSource } from "./map.ts";
 import { adopt, lastPoints, startPlanner } from "./planner.ts";
 import { startBoardSetup, startHomeSetup } from "./setup.ts";
@@ -108,8 +108,6 @@ const freshness: ReturnType<typeof startFreshness> | null = startFreshness(() =>
     sync: board ? { on: !!system?.synced, good: s?.good ?? null, error: s?.error ?? null } : { on: access() !== null, ...synced },
   };
 });
-const helper = startHelper(board);
-const ask = startAsk({ ...planner.bench, now: () => Date.now() / 1000 }, helper, (p) => planner.take(p.points, p.departure));
 const brief: ReturnType<typeof startBrief> | null = startBrief({
   trip: planner.trip,
   origins: () => freshness!.list(),
@@ -120,7 +118,7 @@ const brief: ReturnType<typeof startBrief> | null = startBrief({
   download: planner.download,
   note: (text) => (store.hasLog ? void attempt(store.add({ type: "ereignis", text }), "Eingetragen") : toast("Erst unter „Boot“ mit dem Logbuch verbinden")),
 });
-const extras = { helper: () => helper.form(() => void ask.refresh()), origins: () => freshness!.list() };
+const extras = { origins: () => freshness!.list() };
 const log = startLog(() => store, sheet, () => view === "log");
 const setup = board
   ? startBoardSetup(() => view === "setup", extras)
@@ -161,6 +159,15 @@ function night(on: boolean) {
 }
 $("night").onclick = () => night(document.documentElement.dataset.theme !== "night");
 night(localStorage.getItem(NIGHT) === "1");
+// Bis Dezember 2026 lagen hier Schlüssel für eine Planungshilfe, die es nicht mehr gibt
+localStorage.removeItem("sailrouting-hilfe");
+$("mode").append(expertSwitch());
+onExpert(() => {
+  planner.simplify();
+  live?.simplify();
+  brief?.draw();
+  if (view === "setup") setup.refresh();
+});
 go(board ? "drive" : "plan");
 
 /** Vorschlag aus einem Link, etwa von Claude: erst ansehen, dann übernehmen */
@@ -180,7 +187,7 @@ async function linked() {
       if (!p) throw new Error("Der Link enthält keinen lesbaren Vorschlag");
       go("plan");
       await client.ready;
-      await ask.offer(p);
+      await offer(planner.bench, p, (q) => planner.take(q.points, q.departure));
     })(),
   );
 }

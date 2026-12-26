@@ -1,6 +1,5 @@
 //! Schnittstelle fürs Bordnetz: Lage über WebSocket, Karten, Logbuch, Einstellungen, Oberfläche.
 use crate::feeds::newest;
-use crate::helper::{self, Helper};
 use crate::logbook::{Draft, Logbook};
 use crate::nmea::Reader;
 use crate::sources::{self, Source};
@@ -67,7 +66,6 @@ pub struct App {
     live: watch::Sender<String>,
     pub want_charts: Notify,
     want_sync: Notify,
-    pub helper: Helper,
 }
 
 /// Auch nach einem Absturz einer Anfrage soll der Plotter weiterlaufen
@@ -78,6 +76,8 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 impl App {
     pub fn new(data: PathBuf, web: PathBuf, home: String) -> Result<Arc<Self>, Box<dyn std::error::Error>> {
         std::fs::create_dir_all(&data)?;
+        // Bis Dezember 2026 lagen hier Schlüssel für eine Planungshilfe, die es nicht mehr gibt
+        let _ = std::fs::remove_file(data.join("ai.json"));
         let config: Config = load(&data.join("config.json"));
         let marks: Marks = load(&data.join("marks.json"));
         // Einmal beim Start: Ein Update legt die Datei um, bevor der Server neu startet
@@ -88,7 +88,6 @@ impl App {
             track: Mutex::new(Track::open(&data.join("track.sqlite"))?),
             state: Mutex::new(State::new(config.limits.clone(), marks)),
             logbook: Logbook::new(&data),
-            helper: Helper::open(&data),
             config: Mutex::new(config),
             data,
             web,
@@ -351,8 +350,6 @@ pub fn routes(app: Arc<App>) -> Router {
         .route("/api/templates", get(|With(a): Shared| async move { Json(a.logbook.templates()) }))
         .route("/api/routes", get(|With(a): Shared| async move { Json(a.logbook.routes()) }))
         .route("/api/routes/{id}", put(put_route).delete(drop_route))
-        .route("/api/ai", get(helper::show).put(helper::set))
-        .route("/api/ai/{provider}/{*path}", get(helper::relay).post(helper::relay))
         .route("/charts/{name}/{z}/{x}/{y}", get(tile))
         .route("/forecast/{file}", get(forecast))
         .fallback_service(files)

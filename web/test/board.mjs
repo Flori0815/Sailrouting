@@ -16,7 +16,7 @@ const shots = process.argv[2];
 const data = mkdtempSync(join(tmpdir(), "bord-"));
 // Keine Karten und keine Homepage: Der Test läuft ohne Netz, wie auf See
 writeFileSync(join(data, "config.json"), JSON.stringify({ sources: [{ kind: "demo" }], charts: [], chartDays: 0 }));
-const bord = spawn(resolve(process.env.BORD ?? join(root, "../bord/target/debug/bord")), ["serve", "--data", data, "--web", join(root, "dist"), "--port", "8097", "--home", "http://127.0.0.1:9"], { stdio: "ignore", env: { ...process.env, BORD_AI: "http://127.0.0.1:9" } });
+const bord = spawn(resolve(process.env.BORD ?? join(root, "../bord/target/debug/bord")), ["serve", "--data", data, "--web", join(root, "dist"), "--port", "8097", "--home", "http://127.0.0.1:9"], { stdio: "ignore" });
 const home = await preview({ root, preview: { port: 4312, host: "127.0.0.1" }, logLevel: "error" });
 const browser = await chromium.launch();
 
@@ -38,7 +38,8 @@ const get = async (path) => (await fetch(`http://127.0.0.1:8097/api/${path}`)).j
 async function onBoard() {
   for (let i = 0; i < 100 && !(await get("system").catch(() => null)); i++) await new Promise((r) => setTimeout(r, 100));
   const { page, errors } = await open("http://127.0.0.1:8097/");
-  await until(page, "live", "Polare");
+  await until(page, "live", "Segel:");
+  assert.doesNotMatch(await page.textContent("#live"), /Polare|Mehr Werte/);
   assert.match(await page.textContent("#live"), /Fahrt ü. Grund\d+,\d/);
 
   // Ein Tipp auf den Wert zeigt seine Quelle
@@ -101,13 +102,8 @@ async function onBoard() {
 
   // Einrichten
   await view(page, "setup");
-  // Der Schlüssel für die Planungshilfe bleibt auf dem Pi, der Anbieter ist hier nicht erreichbar
-  await page.locator("#setup summary", { hasText: "Claude oder Gemini" }).click();
-  await page.locator("#setup input[type=password]").fill("geheim");
-  await page.click("#setup >> text=Verbinden");
-  await page.waitForFunction(() => /nicht geprüft/.test(document.getElementById("toast").textContent));
-  assert.equal((await get("ai")).has.claude, true);
-  assert.doesNotMatch(JSON.stringify(await get("ai")), /geheim/);
+  assert.equal(await page.locator("#setup input:not([role=switch])").count(), 0);
+  await page.locator("#setup .expert-switch").click();
   await page.locator("#setup summary", { hasText: "Alarme" }).click();
   await page.getByLabel(/Tiefe unter/).fill("20");
   await page.getByLabel(/Tiefe unter/).blur();
@@ -151,6 +147,7 @@ async function synced() {
     });
   });
   await view(page, "setup");
+  await page.locator("#setup .expert-switch").click();
   await page.getByLabel("Privates Repo").fill("boot/log");
   await page.getByLabel("Zugangsschlüssel").fill("falsch");
   await page.locator("#setup").getByRole("button", { name: "Verbinden" }).last().click();

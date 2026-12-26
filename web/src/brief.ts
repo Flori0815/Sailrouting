@@ -1,5 +1,6 @@
 /** Überblick: die ganze Törnvorbereitung auf einer Seite, auch zum Drucken */
 import { $, button, make } from "./dom.ts";
+import { expert } from "./expert.ts";
 import { aged } from "./freshness.ts";
 import type { Origin } from "./origins.ts";
 import { at, bearing, dayOf, duration, GROUPS, moment, number, onDay, SAILS } from "./plan.ts";
@@ -55,7 +56,7 @@ export function startBrief(host: Host) {
         { className: "row acts" },
         ...(host.ride && !t.invented ? [button("Diese Route fahren", host.ride, { className: "main" })] : []),
         button("Ändern", host.edit),
-        button("GPX für AvNav und Plotter", host.download),
+        ...(expert() ? [button("GPX für AvNav und Plotter", host.download)] : []),
         button("Drucken", () => print()),
         ...(note && !t.invented ? [button("Ins Logbuch", () => note(summary(t)))] : []),
       ),
@@ -240,7 +241,7 @@ export function startBrief(host: Host) {
       ...(t.invented ? [make("p", { className: "banner", textContent: "Erfundenes Wetter, nur zum Üben" })] : []),
       headline(t, p, r.warnings.length),
       figures(p, t),
-      make("div", { className: "cards-grid" }, chart(t, p), report(t, r), todo(t), light(p), harbours(t, p), sources(), table(t)),
+      make("div", { className: "cards-grid" }, chart(t, p), report(t, r), todo(t), light(p), harbours(t, p), ...(expert() ? [sources()] : []), table(t)),
       make("p", { className: "hint foot", textContent: `Nicht zur Navigation. Gerechnet aus Vorhersage und Modell der Obrigado, Stand ${onDay(Date.now() / 1000)}.` }),
     );
   }

@@ -24,30 +24,26 @@ Fünf Ansichten, in der Reihenfolge eines Törns, an Bord und auf der Homepage g
 
 | | |
 |---|---|
-| **Planen** | Von, Nach, Ablegen. Der Router rechnet sofort und sagt, ob der Törn in euren Grenzen liegt. Oder planen lassen |
+| **Planen** | Von, Nach, Ablegen. Der Router rechnet sofort und sagt, ob der Törn in euren Grenzen liegt. „Abfahrten vergleichen“ sucht die beste Zeit |
 | **Überblick** | Die ganze Vorbereitung auf einer Seite: Wetter unterwegs, Seewetterbericht, Licht, Häfen am Weg, Liste zum Abhaken. Auch zum Drucken |
-| **Fahrt** | Nur an Bord: nächster Wegpunkt, Wind, vier große Werte, Karte. Den Rest zeigt „Mehr Werte“ |
+| **Fahrt** | Nur an Bord: nächster Wegpunkt, Wind, vier große Werte, Karte |
 | **Logbuch** | Eintragen und nachlesen |
-| **Boot** | Herkunft aller Daten, Einrichten |
+| **Boot** | Herkunft aller Daten, Expertenmodus |
 
 Oben rechts steht immer, wie alt Wetter, GPS und Karte sind. Antippen zeigt zu jeder Angabe Urheber, Weg, Alter und Grenzen. In „Fahrt“ geht das auch mit einem Tipp auf den Wert.
 
-## Planen mit Claude oder Gemini
+**Expertenmodus:** Schalter unten in „Planen“ und in „Boot“, je Gerät gemerkt. Er zeigt zusätzlich Zwischenpunkte, eigene Grenzen, Sperrflächen, Wetterebenen, Isochronen, alle Messwerte, Polare, GPX, erfundenes Wetter und die ganze Einrichtung. Eigene Grenzen und Sperrflächen gelten auch ohne ihn weiter; dann steht es beim Ergebnis dabei.
 
-Die Hilfe bekommt den Router, die Vorhersage und den Seewetterbericht als Werkzeuge und zeigt Vorschläge als Karten. Die Zahlen darauf rechnet der Router. Sie kann weder eure Grenzen ändern noch eine Route starten; erst „Übernehmen“ setzt sie in den Planer.
+## Planen mit Claude
 
-- **Mit Schlüssel:** unter „Boot“, „Claude oder Gemini“. Schlüssel gibt es auf platform.claude.com und aistudio.google.com; Anfragen kosten extra, unabhängig von einem Abo der App. An Bord liegt der Schlüssel nur auf dem Pi (`ai.json`, nur für den Dienst lesbar), auf der Homepage im Browser. Das geht nur mit Internet.
-- **Ohne Schlüssel, in der Claude-App:** unter Code dieses Repo öffnen und schreiben, was ihr vorhabt. Claude lädt den gebauten Planer (`toern.mjs`, liegt neben der Homepage), rechnet selbst mit derselben Vorhersage und schickt einen Link, der den Vorschlag im Planer öffnet. Das läuft über das Abo. Die Anleitung für Claude steht in `.claude/skills/toern/SKILL.md`. Die Umgebung muss `flori0815.github.io` erlauben.
-- **Ohne Schlüssel, mit Kopieren:** „Einrichten“, „Auftrag kopieren“, in die App einfügen und die Antwort zurückholen.
-- An den Anbieter gehen Frage, Törn, Grenzen, Vorhersage und an Bord die Position. Kein Logbuch, kein Name.
-- Lehnt ein Filter bei Claude eine Anfrage ab, springt dort ein anderes Modell ein. Claude Opus 5.6 setzt voraus, dass Anthropic die Anfragen 30 Tage speichern darf.
+In der Claude-App unter Code dieses Repo öffnen und schreiben, was ihr vorhabt. Claude lädt den gebauten Planer (`toern.mjs`, liegt neben der Homepage), rechnet selbst mit derselben Vorhersage und schickt einen Link, der den Vorschlag im Planer öffnet. Das läuft über das Abo, ohne Schlüssel. Die Anleitung für Claude steht in `.claude/skills/toern/SKILL.md`. Die Umgebung muss `flori0815.github.io` erlauben.
 
 ## Logbuch abgleichen
 
 Das Logbuch liegt als private Ablage auf GitHub. Der Pi schreibt zuerst auf seine Karte und gleicht ab, sobald Internet da ist.
 
-- **Pi:** Unter „Boot“ die SSH-Adresse des privaten Repos eintragen, „Schlüssel für GitHub zeigen“ und ihn dort unter Settings, Deploy keys mit Schreibrecht eintragen.
-- **Homepage:** Unter „Boot“ einen „Fine-grained token“ eintragen, der nur dieses eine Repo lesen und schreiben darf (Contents). Er bleibt im Browser. Alle Seiten unter derselben Adresse `….github.io` teilen sich diesen Speicher, dort also keine fremden Seiten veröffentlichen.
+- **Pi:** Unter „Boot“ im Expertenmodus die SSH-Adresse des privaten Repos eintragen, „Schlüssel für GitHub zeigen“ und ihn dort unter Settings, Deploy keys mit Schreibrecht eintragen.
+- **Homepage:** Unter „Boot“ im Expertenmodus einen „Fine-grained token“ eintragen, der nur dieses eine Repo lesen und schreiben darf (Contents). Er bleibt im Browser. Alle Seiten unter derselben Adresse `….github.io` teilen sich diesen Speicher, dort also keine fremden Seiten veröffentlichen.
 
 Abgeglichen werden Einträge, gespeicherte Routen und die Tracks der Tage mit mehr als 0,3 sm.
 

@@ -1,5 +1,6 @@
 /** Einrichten: an Bord Quellen, Alarme, Karten und Abgleich; auf der Homepage der Zugang zum Logbuch */
 import { $, attempt, button, field, make, toast } from "./dom.ts";
+import { expert, expertSwitch } from "./expert.ts";
 import { row } from "./freshness.ts";
 import type { Origin, System } from "./origins.ts";
 import { number, onDay } from "./plan.ts";
@@ -16,7 +17,6 @@ interface Config {
 }
 /** Was „Boot“ von den anderen Teilen der Seite zeigt */
 interface Extras {
-  helper: () => HTMLElement;
   origins: () => Origin[];
 }
 const part = (title: string, ...children: (Node | string)[]) => make("details", {}, make("summary", { textContent: title }), ...children);
@@ -83,8 +83,9 @@ export function startBoardSetup(active: () => boolean, extras: Extras) {
       make("h2", { textContent: "Woher die Daten kommen" }),
       make("p", { className: "hint", textContent: "Antippen zeigt Urheber, Weg und Stand." }),
       ...stand(extras.origins()),
+      expertSwitch(),
+      ...(!expert() ? [] : [
       make("h2", { textContent: "Einrichten" }),
-      part("Claude oder Gemini", extras.helper()),
       part("Instrumente",
       make("ul", { className: "plain" }, ...c.sources.map((s, i) => make("li", {}, label(s), button("✕", () => (c.sources.splice(i, 1), save()), { ariaLabel: `${label(s)} entfernen` })))),
       make("div", { className: "row" }, address, button("Hinzufügen", () => (/^[\w.-]+:\d+$/.test(address.value.trim()) ? add({ kind: "tcp", address: address.value.trim() }) : toast("Form: 192.168.1.1:1000")), { className: "main" })),
@@ -109,6 +110,7 @@ export function startBoardSetup(active: () => boolean, extras: Extras) {
       make("p", { className: "hint", textContent: "Den Schlüssel im Repo unter Settings, Deploy keys eintragen und „Allow write access“ ankreuzen." }),
       ),
       part("Verbindungen im Einzelnen", state),
+      ]),
     );
     for (const d of box.querySelectorAll("details")) if (open.includes(d.querySelector("summary")!.textContent)) d.open = true;
     void drawStatus();
@@ -134,14 +136,15 @@ export function startHomeSetup(changed: () => void, extras: Extras) {
       make("h2", { textContent: "Woher die Daten kommen" }),
       make("p", { className: "hint", textContent: "Antippen zeigt Urheber, Weg und Stand." }),
       ...stand(extras.origins()),
-      make("h2", { textContent: "Planen mit Claude oder Gemini" }),
-      extras.helper(),
+      expertSwitch(),
+      ...(!expert() ? [] : [
       make("h2", { textContent: "Abgleich mit dem Boot" }),
       make("p", {}, a ? `Verbunden mit ${a.repo}. Routen und Logbuch sind auf allen Geräten gleich.` : "Mit einem Zugangsschlüssel von GitHub zeigt diese Seite dasselbe Logbuch und dieselben Routen wie der Plotter an Bord."),
       field("Privates Repo", "", repo),
       field("Zugangsschlüssel", "", token),
       make("div", { className: "row" }, button("Verbinden", () => void connect(), { className: "main" }), ...(a ? [button("Trennen", () => (setAccess(null), changed(), draw()))] : [])),
       make("p", { className: "hint" }, "Auf GitHub unter Settings, Developer settings, Fine-grained tokens anlegen: nur dieses eine Repo, Recht „Contents: Read and write“. Der Schlüssel bleibt in diesem Browser. Auf fremden Geräten nicht eintragen."),
+      ]),
     );
   };
   return { refresh: draw };
