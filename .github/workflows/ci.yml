@@ -1,0 +1,29 @@
+name: Prüfung
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  router:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fmt --check && cargo test --release
+        working-directory: router
+
+  seite:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/build
+      - run: npm test
+        working-directory: web
+      - run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+          npm run smoke
+        working-directory: web

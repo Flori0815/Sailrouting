@@ -16,7 +16,8 @@ fn pos(x: f64, y: f64) -> Pos {
 /// Wind (kn, woher) und Strom (kn, wohin) je 3 h; `land` in sm ab Kartenmitte
 fn router(wind: &[(f64, f64)], current: (f64, f64), land: impl Fn(f64, f64) -> bool) -> Router {
     let kn = 1852.0 / 3600.0;
-    let grid = |scale: Vec<f64>, hours: Vec<f64>| forecast::Meta { west: 6.0, south: 53.0, dlon: 4.0, dlat: 3.0, cols: 2, rows: 2, start: 0.0, hours, scale, delta: false };
+    let grid =
+        |scale: Vec<f64>, hours: Vec<f64>| forecast::Meta { west: 6.0, south: 53.0, dlon: 4.0, dlat: 3.0, cols: 2, rows: 2, start: 0.0, hours, scale, delta: false };
     let hours: Vec<f64> = if wind.len() == 1 { vec![0.0, 120.0] } else { (0..wind.len()).map(|i| 3.0 * i as f64).collect() };
     let vectors: Vec<Vector> = hours.iter().enumerate().map(|(i, _)| wind[i.min(wind.len() - 1)]).map(|(v, from)| vector(v * kn, from + 180.0)).collect();
     // Stufe 0,1 m/s
@@ -69,7 +70,9 @@ fn exact(tws: f64, twd: f64, current: Vector, d: Vector) -> f64 {
             let det = a[0] * b[1] - a[1] * b[0];
             let (s, t) = if det.abs() < 1e-6 {
                 let k = (a[0] * d[0] + a[1] * d[1]) / (a[0] * a[0] + a[1] * a[1]);
-                if (a[0] * k - d[0]).hypot(a[1] * k - d[1]) > 0.05 { continue }
+                if (a[0] * k - d[0]).hypot(a[1] * k - d[1]) > 0.05 {
+                    continue;
+                }
                 (k, 0.0)
             } else {
                 ((d[0] * b[1] - d[1] * b[0]) / det, (a[0] * d[1] - a[1] * d[0]) / det)
@@ -85,10 +88,10 @@ fn exact(tws: f64, twd: f64, current: Vector, d: Vector) -> f64 {
 #[test]
 fn steady_wind_and_current() {
     for (wind, current) in [
-        ((12.0, 0.0), (0.0, 0.0)),    // halber Wind
-        ((12.0, 270.0), (0.0, 0.0)),  // Kreuz
-        ((14.0, 90.0), (0.0, 0.0)),   // vor dem Wind
-        ((12.0, 270.0), (1.5, 0.0)),  // Kreuz mit Querstrom
+        ((12.0, 0.0), (0.0, 0.0)),   // halber Wind
+        ((12.0, 270.0), (0.0, 0.0)), // Kreuz
+        ((14.0, 90.0), (0.0, 0.0)),  // vor dem Wind
+        ((12.0, 270.0), (1.5, 0.0)), // Kreuz mit Querstrom
         ((10.0, 200.0), (2.0, 300.0)),
         ((16.0, 300.0), (1.0, 90.0)),
     ] {

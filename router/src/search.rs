@@ -10,6 +10,7 @@ use crate::forecast::{Forecast, Weather};
 use crate::geo::{polar, vector, wrap, Pos, RAD};
 use crate::polar::{period_in_water, Limits, Performance, Polar, Sea, Slice};
 use serde::Deserialize;
+use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap, HashSet};
 
@@ -17,6 +18,8 @@ use std::collections::{BinaryHeap, HashMap, HashSet};
 pub const MOTOR: usize = usize::MAX;
 /// Kürzester Schritt, sm: rund zwei Kartenzellen
 const FINE: f64 = 0.1;
+/// Zelle für den Vergleich zweier Wege, Anteil der Schrittweite
+const CELL: f64 = 0.6;
 const STATES: usize = 600_000;
 
 #[derive(Clone, Debug, Deserialize)]
@@ -105,6 +108,8 @@ pub struct Step {
     pub twa: f64,
     pub sog: f64,
     pub cog: f64,
+    /// Kurze Schläge statt eines Kurses
+    pub short: bool,
 }
 
 impl<'a> World<'a> {
@@ -117,7 +122,8 @@ impl<'a> World<'a> {
         let run = vector(1.0, weather.wave_from + 180.0);
         let along = run[0] * weather.current[0] + run[1] * weather.current[1];
         let sea = Sea { hs: weather.hs, tp: period_in_water(weather.tp, along), from: weather.wave_from };
-        let motor = tws < self.settings.motor_below || self.harbours.iter().any(|h| h.distance(p) < self.settings.harbour)
+        let motor = tws < self.settings.motor_below
+            || self.harbours.iter().any(|h| h.distance(p) < self.settings.harbour)
             || (self.settings.harbour > 0.0 && self.area.narrow(p));
         let slice = self.polar.slice(&self.settings.limits, tws, twd, sea);
         Some(Local { weather, tws, twd, sea, slice, motor, settings: self.settings })
@@ -127,10 +133,16 @@ impl<'a> World<'a> {
     fn cost(&self, l: &Local, s: &Step, from: Option<Trim>, seconds: f64, flags: u8) -> (f64, f64) {
         let set = self.settings;
         let turn = match from {
-            Some(f) if f.side * s.trim.side < 0 => if s.twa.abs() < 90.0 { set.tack } else { set.gybe },
+            Some(f) if f.side * s.trim.side < 0 => {
+                if s.twa.abs() < 90.0 {
+                    set.tack
+                } else {
+                    set.gybe
+                }
+            }
             _ => 0.0,
         };
-        let mut factor = if s.performance.over || l.tws > set.max_wind || l.sea.hs > set.max_hs { UNCOMFORTABLE } else { 1.0 };
+        let mut factor = if s.short || s.performance.over || l.tws > set.max_wind || l.sea.hs > set.max_hs { UNCOMFORTABLE } else { 1.0 };
         if flags & NEAR != 0 {
             factor *= CLOSE;
         }
@@ -141,7 +153,15 @@ impl<'a> World<'a> {
     }
 
     /// Gerade über Grund von `a` nach `b`: (Zeit, Kosten, Trimm) am Ende. `each` bekommt jeden Teilschritt.
-    pub fn leg(&self, a: Pos, b: Pos, start: (f64, f64), mut trim: Option<Trim>, step: f64, mut each: impl FnMut(Pos, f64, &Local, &Step, u8)) -> Option<(f64, f64, Option<Trim>)> {
+    pub fn leg(
+        &self,
+        a: Pos,
+        b: Pos,
+        start: (f64, f64),
+        mut trim: Option<Trim>,
+        step: f64,
+        mut each: impl FnMut(Pos, f64, &Local, &Step, u8),
+    ) -> Option<(f64, f64, Option<Trim>)> {
         self.area.line(a, b)?;
         let d = a.to(b);
         let (length, _) = polar(d);
@@ -151,7 +171,7 @@ impl<'a> World<'a> {
             let (p, q) = (a.lerp(b, i as f64 / n as f64), a.lerp(b, (i + 1) as f64 / n as f64));
             let l = self.local(p.lerp(q, 0.5), time)?;
             let v = p.to(q);
-            let s = l.over_ground(polar(v).1, trim)?;
+            let s = l.over_ground(polar(v).1, trim).or_else(|| l.short_tacks(polar(v).1))?;
             let flags = self.area.part(p, q);
             let (seconds, price) = self.cost(&l, &s, trim, v[0].hypot(v[1]) / s.sog * 3600.0, flags);
             each(p, time, &l, &s, flags);
@@ -181,7 +201,7 @@ impl Local<'_> {
         }
         let v = vector(p.speed, track);
         let (sog, cog) = polar([v[0] + self.weather.current[0], v[1] + self.weather.current[1]]);
-        Step { trim, performance: p, track, twa, sog, cog }
+        Step { trim, performance: p, track, twa, sog, cog, short: false }
     }
 
     /// Vorhalten, damit der Kurs über Grund stimmt
@@ -206,8 +226,23 @@ impl Local<'_> {
         None
     }
 
+    /// Dreht der Wind auf einem Schlag so weit, dass er nicht mehr anliegt, geht es mit kurzen Schlägen
+    /// weiter: Fahrt nach Luv statt durchs Wasser. `cost` macht das teuer, damit echte Schläge gewinnen.
+    fn short_tacks(&self, cog: f64) -> Option<Step> {
+        let (up, _) = self.slice.vmg();
+        let track = self.twd - up;
+        let mut s = self.through_water(track, None);
+        let made = s.performance.speed * (up * RAD).cos();
+        let (dir, c) = (vector(1.0, cog), self.weather.current);
+        let sog = made + dir[0] * c[0] + dir[1] * c[1];
+        (wrap(self.twd - cog).abs() < up && sog > 0.2).then(|| {
+            (s.sog, s.cog, s.short) = (sog, cog, true);
+            s
+        })
+    }
+
     fn angles(&self) -> [f64; 4] {
-        let [up, down] = self.slice.vmg();
+        let (up, down) = self.slice.vmg();
         [self.twd - up, self.twd + up, self.twd - down, self.twd + down]
     }
 }
@@ -278,11 +313,21 @@ fn attempt(w: &World, start: Pos, goal: Pos, departure: f64, dist: &Distances, c
     let mut reached = vec![];
     let mut late = false;
     let cos = (start.lat * RAD).cos();
+    // Abstand zu Start, Ziel und Engstellen, einmal je Block gerechnet
+    let hard = RefCell::new(vec![f32::NAN; w.area.blocks()]);
     // Schrittweite in Zweierstufen nach dem freien Raum und dem Rest der Strecke
     let size_at = |p: Pos| {
         let wide = (0.25 * coarse).max(FINE);
-        let hard = || w.tight.iter().map(|q| p.distance(*q)).fold(p.distance(start).min(p.distance(goal)), f64::min);
-        let floor = if quick { (0.15 * hard()).clamp(FINE, wide) } else { FINE };
+        let floor = match w.area.coarse(p) {
+            Some(i) if quick => {
+                let mut known = hard.borrow_mut();
+                if known[i].is_nan() {
+                    known[i] = w.tight.iter().map(|q| p.distance(*q)).fold(p.distance(start).min(p.distance(goal)), f64::min) as f32;
+                }
+                (0.15 * f64::from(known[i])).clamp(FINE, wide)
+            }
+            _ => FINE,
+        };
         let room = w.area.clearance(p).min(p.distance(goal) / 3.0);
         let mut size = coarse;
         while size > room && 0.5 * size > floor - 1e-9 {
@@ -291,7 +336,7 @@ fn attempt(w: &World, start: Pos, goal: Pos, departure: f64, dist: &Distances, c
         size
     };
     let key_at = |p: Pos, size: f64, trim: Option<Trim>| {
-        let per = 60.0 / (0.5 * size);
+        let per = 60.0 / (CELL * size);
         ((p.lat * per) as i32, (p.lon * cos * per) as i32, (size * 1000.0) as i32, trim.map_or(0, |t| t.side))
     };
     while let Some(e) = queue.pop() {

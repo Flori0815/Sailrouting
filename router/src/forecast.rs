@@ -71,12 +71,7 @@ impl Raster {
         let (c, r) = ((x as usize).min(m.cols - 2), (y as usize).min(m.rows - 2));
         let (fx, fy) = (x - c as f64, y - r as f64);
         let i = r * m.cols + c;
-        Some([
-            (i, (1.0 - fx) * (1.0 - fy)),
-            (i + 1, fx * (1.0 - fy)),
-            (i + m.cols, (1.0 - fx) * fy),
-            (i + m.cols + 1, fx * fy),
-        ])
+        Some([(i, (1.0 - fx) * (1.0 - fy)), (i + 1, fx * (1.0 - fy)), (i + m.cols, (1.0 - fx) * fy), (i + m.cols + 1, fx * fy)])
     }
 
     /// Wasserzelle des Strömungsmodells?
@@ -161,9 +156,7 @@ impl Forecast {
 
     /// `None`: kein Wind für Ort oder Zeit
     pub fn at(&self, p: Pos, time: f64) -> Option<Weather> {
-        let [n, e, gust] = self
-            .all(&["wind_near", "wind_far"])
-            .find_map(|r| r.sample(p, time, |v: [f64; 3]| [v[1] * KN, v[0] * KN, v[2] * KN]))?;
+        let [n, e, gust] = self.all(&["wind_near", "wind_far"]).find_map(|r| r.sample(p, time, |v: [f64; 3]| [v[1] * KN, v[0] * KN, v[2] * KN]))?;
         let (current, tide_repeated) = self.current(p, time).unwrap_or_default();
         // Richtung als Einheitsvektor mitteln
         let waves = self.all(&["waves_near", "waves_far"]).find_map(|r| {
@@ -173,14 +166,6 @@ impl Forecast {
             })
         });
         let [hs, tp, c, s] = waves.unwrap_or([0.0, 4.0, 1.0, 0.0]);
-        Some(Weather {
-            wind: [n, e],
-            gust: gust.max(n.hypot(e)),
-            current,
-            tide_repeated,
-            hs,
-            tp: tp.max(1.0),
-            wave_from: crate::geo::polar([c, s]).1,
-        })
+        Some(Weather { wind: [n, e], gust: gust.max(n.hypot(e)), current, tide_repeated, hs, tp: tp.max(1.0), wave_from: crate::geo::polar([c, s]).1 })
     }
 }

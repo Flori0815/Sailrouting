@@ -5,8 +5,7 @@ use router::polar::{period_in_water, Limits, Polar, Sea};
 #[test]
 fn like_javascript() {
     let p = Polar::parse(include_str!("../../data/polar.json")).unwrap();
-    let cases: Vec<(f64, f64, f64, f64, f64, f64, f64, f64, f64, f64, f64, f64, String, bool)> =
-        serde_json::from_str(include_str!("data/polar_js.json")).unwrap();
+    let cases: Vec<(f64, f64, f64, f64, f64, f64, f64, f64, f64, f64, f64, f64, String, bool)> = serde_json::from_str(include_str!("data/polar_js.json")).unwrap();
     for c in &cases {
         let (tws, twd, drift, set, hs, tp, from, track, wave_drag) = (c.0, c.1, c.2, c.3, c.4, c.5, c.6, c.7, c.8);
         let (w, s) = (vector(tws, twd), vector(drift, set));

@@ -8,9 +8,15 @@ use serde::{Deserialize, Serialize};
 
 /// Hier liegen Wind und Strom vor (tools/forecast.py, BOX)
 const WHOLE: Bounds = Bounds { south: 52.6, west: 3.1, north: 57.4, east: 15.4 };
+/// Platz um die Punkte: kleinster Rand in sm und Anteil der Strecke
+const PADS: [(f64, f64); 3] = [(15.0, 0.4), (45.0, 1.0), (400.0, 1.0)];
 /// Teilschritt beim Nachrechnen, sm
 fn step(brief: bool) -> f64 {
-    if brief { 1.0 } else { 0.5 }
+    if brief {
+        1.0
+    } else {
+        0.5
+    }
 }
 /// So viele Sekunden muss ein weiterer Wegpunkt einbringen
 const KNOT: f64 = 20.0;
@@ -60,6 +66,8 @@ pub struct Sample {
     pub wave_from: f64,
     pub flags: u8,
     pub over: bool,
+    /// Kurze Schläge, weil der Kurs nicht anliegt
+    pub short: bool,
     pub tide_repeated: bool,
 }
 
@@ -90,11 +98,13 @@ pub struct Router {
     pub chart: Chart,
     pub forecast: Forecast,
     area: Option<(String, Area)>,
+    /// Letzte Anfrage und welche Stufe aus `PADS` für sie gereicht hat
+    reach: Option<(String, usize)>,
 }
 
 impl Router {
     pub fn new(polar: Polar, chart: Chart, forecast: Forecast) -> Self {
-        Self { polar, chart, forecast, area: None }
+        Self { polar, chart, forecast, area: None, reach: None }
     }
 
     pub fn plan(&mut self, r: &Request) -> Result<Plan, String> {
@@ -104,12 +114,22 @@ impl Router {
         if !r.points.iter().all(|p| p.lat > WHOLE.south && p.lat < WHOLE.north && p.lon > WHOLE.west && p.lon < WHOLE.east) {
             return Err("Ein Punkt liegt außerhalb des Gebiets (Deutsche Bucht bis Bornholm)".into());
         }
-        let first = self.within(r, around(&r.points));
-        // Vielleicht führt der Weg weiter außen herum
-        match first {
-            Err(e) if (e.starts_with("Kein Weg") || e.starts_with("Kein Seeweg")) && around(&r.points) != WHOLE => self.within(r, WHOLE),
-            other => other,
+        // Zwischen Nord- und Ostsee liegt im Gebiet nur der Kanal, und dort wird nicht gesegelt
+        let baltic = |p: &Pos| p.lon > 9.4 && p.lat > 53.8;
+        if r.points.windows(2).any(|p| baltic(&p[0]) != baltic(&p[1])) {
+            return Err("Zwischen Nord- und Ostsee führt der Weg durch den Nord-Ostsee-Kanal: Bitte bis Brunsbüttel und ab Kiel getrennt planen".into());
         }
+        // Vielleicht führt der Weg weiter außen herum. Was gepasst hat, gilt auch für die nächste Abfahrt
+        let key = format!("{:?} {:?} {}", r.points, r.zones, r.settings.depth);
+        let first = self.reach.as_ref().filter(|k| k.0 == key).map_or(0, |k| k.1);
+        for (i, pad) in PADS.into_iter().enumerate().skip(first) {
+            let result = self.within(r, around(&r.points, pad));
+            if i + 1 == PADS.len() || !matches!(&result, Err(e) if e.starts_with("Kein ")) {
+                self.reach = Some((key, i));
+                return result;
+            }
+        }
+        unreachable!()
     }
 
     fn within(&mut self, r: &Request, bounds: Bounds) -> Result<Plan, String> {
@@ -123,7 +143,13 @@ impl Router {
         let mut plan = Plan { departure: r.departure, ..Default::default() };
         let mut points = vec![];
         for (i, p) in r.points.iter().enumerate() {
-            let q = area.launch(*p, 2.0).ok_or_else(|| format!("Um Punkt {} gibt es kein Fahrwasser mit {} m Kartentiefe. In Tidenhäfen hilft eine kleinere Mindesttiefe, dann auf das Hochwasser achten", i + 1, format!("{:.1}", set.depth).replace('.', ",")))?;
+            let q = area.launch(*p, 2.0).ok_or_else(|| {
+                format!(
+                    "Um Punkt {} gibt es kein Fahrwasser mit {} m Kartentiefe. In Tidenhäfen hilft eine kleinere Mindesttiefe, dann auf das Hochwasser achten",
+                    i + 1,
+                    format!("{:.1}", set.depth).replace('.', ",")
+                )
+            })?;
             if p.distance(q) > 0.1 {
                 plan.notes.push(format!("Punkt {} liegt zu flach oder an Land; gerechnet ab {:.1} sm daneben", i + 1, p.distance(q)));
             }
@@ -131,7 +157,13 @@ impl Router {
         }
         let total: f64 = points.windows(2).map(|p| p[0].distance(p[1])).sum();
         // Zweierpotenz mal 0,1 sm, damit die Stufen der Suche aufgehen
-        let fine = if total > 60.0 { 1.6 } else if total > 25.0 { 0.8 } else { 0.4 };
+        let fine = if total > 60.0 {
+            1.6
+        } else if total > 25.0 {
+            0.8
+        } else {
+            0.4
+        };
         let coarse = if r.brief { 2.0 * fine } else { fine };
         let (mut time, mut trim) = (r.departure, None);
         let mut reached = vec![];
@@ -171,7 +203,11 @@ impl Router {
                 let (drift, set) = polar(l.weather.current);
                 if let Some(t) = last.filter(|t| t.side * s.trim.side < 0) {
                     let _ = t;
-                    if s.twa.abs() < 90.0 { plan.tacks += 1 } else { plan.gybes += 1 }
+                    if s.twa.abs() < 90.0 {
+                        plan.tacks += 1
+                    } else {
+                        plan.gybes += 1
+                    }
                 }
                 plan.samples.push(Sample {
                     pos,
@@ -196,6 +232,7 @@ impl Router {
                     wave_from: l.sea.from,
                     flags,
                     over: v.over,
+                    short: s.short,
                     tide_repeated: l.weather.tide_repeated,
                 });
                 let i = plan.samples.len() - 1;
@@ -203,7 +240,13 @@ impl Router {
                 fresh = false;
                 last = Some(s.trim);
             });
-            let (t, _, last) = end.ok_or("Die Vorhersage endet vor der Ankunft")?;
+            let (t, _, last) = end.ok_or_else(|| {
+                if time > self.forecast.end() - 2.0 * 3600.0 {
+                    "Die Vorhersage endet vor der Ankunft"
+                } else {
+                    "Der Strom ist auf einem Teilstück stärker als die Fahrt"
+                }
+            })?;
             plan.distance += pair[0].distance(pair[1]);
             (time, trim) = (t, last);
         }
@@ -218,13 +261,13 @@ fn name(id: &str) -> &'static str {
 }
 
 /// Rechengebiet: um alle Punkte herum, mit Platz zum Ausweichen
-fn around(points: &[Pos]) -> Bounds {
+fn around(points: &[Pos], pad: (f64, f64)) -> Bounds {
     let mut b = Bounds { south: 90.0, west: 180.0, north: -90.0, east: -180.0 };
     for p in points {
         b = Bounds { south: b.south.min(p.lat), west: b.west.min(p.lon), north: b.north.max(p.lat), east: b.east.max(p.lon) };
     }
     let size = (60.0 * (b.north - b.south)).max(35.0 * (b.east - b.west));
-    let pad = (0.4 * size).max(12.0) / 60.0;
+    let pad = (pad.1 * size).max(pad.0) / 60.0;
     Bounds {
         south: (b.south - pad).max(WHOLE.south),
         west: (b.west - 1.7 * pad).max(WHOLE.west),
@@ -323,8 +366,7 @@ fn isochrones(reached: &[(Pos, f64)], departure: f64, arrival: f64, cell: f64) -
                         let cuts: Vec<Pos> = (0..3)
                             .filter_map(|i| {
                                 let j = (i + 1) % 3;
-                                ((v[i] < level) != (v[j] < level))
-                                    .then(|| corner(t[i].0, t[i].1).lerp(corner(t[j].0, t[j].1), (level - v[i]) / (v[j] - v[i])))
+                                ((v[i] < level) != (v[j] < level)).then(|| corner(t[i].0, t[i].1).lerp(corner(t[j].0, t[j].1), (level - v[i]) / (v[j] - v[i])))
                             })
                             .collect();
                         if let [a, b] = cuts[..] {

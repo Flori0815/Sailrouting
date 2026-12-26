@@ -1,0 +1,109 @@
+/** Rechnen und Formatieren ohne Karte und Seite, geprüft in test/unit.mjs */
+import type { Plan, Pos, Sample } from "./types.ts";
+
+// Zeiten in der Zone des Geräts, wie auch das Eingabefeld der Abfahrt
+const clock = new Intl.DateTimeFormat("de-DE", { hour: "2-digit", minute: "2-digit" });
+const day = new Intl.DateTimeFormat("de-DE", { weekday: "short", day: "2-digit", month: "2-digit" });
+export const at = (t: number) => clock.format(t * 1000);
+export const onDay = (t: number) => `${day.format(t * 1000).replace(",", "")} ${at(t)}`;
+export const number = (v: number, digits = 0) => v.toLocaleString("de-DE", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+export const bearing = (v: number) => `${String(Math.round(((v % 360) + 360) % 360) % 360).padStart(3, "0")}°`;
+export function duration(seconds: number): string {
+  const m = Math.round(seconds / 60);
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}`;
+}
+
+/** Name und Farbgruppe je Segelstellung */
+export const SAILS: Record<string, { name: string; group: keyof typeof GROUPS }> = {
+  voll: { name: "Groß voll, Fock", group: "full" },
+  reff1: { name: "1. Reff, Fock voll", group: "one" },
+  reff1_fock80: { name: "1. Reff, Fock 80 %", group: "one" },
+  reff2_fock80: { name: "2. Reff, Fock 80 %", group: "two" },
+  reff2_fock60: { name: "2. Reff, Fock 60 %", group: "two" },
+  reff2_fock40: { name: "2. Reff, Fock 40 %", group: "two" },
+  code0: { name: "Groß voll, Code 0", group: "code0" },
+  fock: { name: "Nur Fock", group: "jib" },
+  motor: { name: "Motor", group: "motor" },
+};
+export const GROUPS = {
+  full: { name: "Vollzeug", color: "#257de0" },
+  one: { name: "1. Reff", color: "#f47230" },
+  two: { name: "2. Reff", color: "#00b894" },
+  code0: { name: "Code 0", color: "#f2a600" },
+  jib: { name: "Nur Fock", color: "#ee7fac" },
+  motor: { name: "Motor", color: "#6b6b6b" },
+};
+
+export interface Leg {
+  first: number;
+  from: Pos;
+  start: number;
+  end: number;
+  sail: string;
+  heading: number;
+  twa: number;
+  wind: [number, number];
+  gust: number;
+  hs: number;
+  distance: number;
+  /** Was vor diesem Schlag zu tun ist */
+  action: string;
+}
+
+function action(before: Sample | undefined, now: Sample): string {
+  if (!before) return "Ablegen";
+  const tack = before.twa * now.twa < 0 && before.sail !== "motor" && now.sail !== "motor";
+  const turn = tack ? (Math.abs(now.twa) < 90 ? "Wende" : "Halse") : "";
+  const sail = before.sail !== now.sail ? SAILS[now.sail].name : "";
+  return [turn, sail].filter(Boolean).join(", ") || "Kursänderung";
+}
+
+/** Schläge zum Abfahren: gleicher Bug, gleiche Segel, fast gleicher Kurs */
+export function legs(plan: Plan): Leg[] {
+  const out: Leg[] = [];
+  plan.samples.forEach((s, i) => {
+    const next = plan.samples[i + 1]?.time ?? plan.arrival;
+    const before = plan.samples[i - 1];
+    const last = out.at(-1);
+    const what = action(before, s);
+    const bend = last ? Math.abs(((s.heading - last.heading + 540) % 360) - 180) : 0;
+    if (!last || what !== "Kursänderung" || (s.turn && bend >= 8)) {
+      out.push({ first: i, from: s.pos, start: s.time, end: next, sail: s.sail, heading: s.heading, twa: s.twa, wind: [s.wind, s.wind], gust: s.gust, hs: s.hs, distance: 0, action: what });
+    }
+    const leg = out[out.length - 1];
+    leg.end = next;
+    leg.wind = [Math.min(leg.wind[0], s.wind), Math.max(leg.wind[1], s.wind)];
+    leg.gust = Math.max(leg.gust, s.gust);
+    leg.hs = Math.max(leg.hs, s.hs);
+    leg.distance += (s.sog * (next - s.time)) / 3600;
+  });
+  return out;
+}
+
+/** Zustand zur Zeit `t`: Ort dazwischen, übrige Werte vom Teilschritt */
+export function moment(plan: Plan, end: Pos, t: number): Sample {
+  let i = plan.samples.findLastIndex((s) => s.time <= t);
+  i = Math.max(0, i);
+  const s = plan.samples[i];
+  const next = plan.samples[i + 1] ?? { time: plan.arrival, pos: end };
+  const f = Math.min(1, Math.max(0, (t - s.time) / Math.max(1, next.time - s.time)));
+  return { ...s, time: t, pos: { lat: s.pos.lat + f * (next.pos.lat - s.pos.lat), lon: s.pos.lon + f * (next.pos.lon - s.pos.lon) } };
+}
+
+const escape = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
+/** Route mit Zeiten je Punkt; AvNav und Plotter lesen <rte>, die Zeiten zeigt AvNavs weather-route-viewer */
+export function gpx(plan: Plan, end: Pos, name: string): string {
+  const point = (p: Pos, t: number, label: string, text: string) =>
+    `    <rtept lat="${p.lat.toFixed(6)}" lon="${p.lon.toFixed(6)}"><time>${new Date(t * 1000).toISOString()}</time><name>${escape(label)}</name><desc>${escape(text)}</desc></rtept>`;
+  const all = legs(plan);
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Sailrouting Obrigado" xmlns="http://www.topografix.com/GPX/1/1">
+  <rte>
+    <name>${escape(name)}</name>
+${all.map((l, i) => point(l.from, l.start, `WP${String(i + 1).padStart(2, "0")}`, `${l.action}; Kurs ${bearing(l.heading)}, ${SAILS[l.sail].name}`)).join("\n")}
+${point(end, plan.arrival, "Ziel", "Ankunft")}
+  </rte>
+</gpx>
+`;
+}

@@ -15,19 +15,24 @@ struct Index {
     grids: HashMap<String, forecast::Meta>,
 }
 
-fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+/// Router mit den Daten aus data/ und einer Vorhersage, dazu deren Beginn
+pub fn load(folder: &str) -> (route::Router, f64) {
     let data = concat!(env!("CARGO_MANIFEST_DIR"), "/../data");
-    let text = |p: &str| std::fs::read_to_string(p).expect(p);
-    let polar = Polar::parse(&text(&format!("{data}/polar.json"))).unwrap();
-    let chart = chart::Chart::new(serde_json::from_str(&text(&format!("{data}/chart.json"))).unwrap(), unzip(&format!("{data}/chart.bin.gz"))).unwrap();
-    let index: Index = serde_json::from_str(&text(&format!("{}/index.json", args[0]))).unwrap();
+    let text = |p: String| std::fs::read_to_string(&p).expect(&p);
+    let polar = Polar::parse(&text(format!("{data}/polar.json"))).unwrap();
+    let chart = chart::Chart::new(serde_json::from_str(&text(format!("{data}/chart.json"))).unwrap(), unzip(&format!("{data}/chart.bin.gz"))).unwrap();
+    let index: Index = serde_json::from_str(&text(format!("{folder}/index.json"))).unwrap();
     let start = index.grids["wind_near"].start;
     let mut f = forecast::Forecast::default();
     for (name, meta) in index.grids {
-        f.add(&name, forecast::Raster::new(meta, unzip(&format!("{}/{name}.bin.gz", args[0]))).unwrap());
+        f.add(&name, forecast::Raster::new(meta, unzip(&format!("{folder}/{name}.bin.gz"))).unwrap());
     }
-    let mut router = route::Router::new(polar, chart, f);
+    (route::Router::new(polar, chart, f), start)
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let (mut router, start) = load(&args[0]);
     let mut hours = 6.0;
     let mut points = vec![];
     for a in &args[1..] {
@@ -44,12 +49,38 @@ fn main() {
         match router.plan(&r) {
             Err(e) => println!("{e} ({:.2} s)", t.elapsed().as_secs_f64()),
             Ok(p) => {
-                println!("{:.1} h, {:.1} sm, Motor {:.1} h, {} Wenden, {} Halsen, Wind {:.0}/{:.0} kn, Welle {:.1} m, {:.0} % am Wind; gerechnet in {:.2} s",
-                    (p.arrival - p.departure) / 3600.0, p.distance, p.motor_hours, p.tacks, p.gybes, p.max_wind, p.max_gust, p.max_hs, 100.0 * p.upwind, t.elapsed().as_secs_f64());
+                println!(
+                    "{:.1} h, {:.1} sm, Motor {:.1} h, {} Wenden, {} Halsen, Wind {:.0}/{:.0} kn, Welle {:.1} m, {:.0} % am Wind; gerechnet in {:.2} s",
+                    (p.arrival - p.departure) / 3600.0,
+                    p.distance,
+                    p.motor_hours,
+                    p.tacks,
+                    p.gybes,
+                    p.max_wind,
+                    p.max_gust,
+                    p.max_hs,
+                    100.0 * p.upwind,
+                    t.elapsed().as_secs_f64()
+                );
                 p.notes.iter().for_each(|n| println!("  {n}"));
                 for s in p.samples.iter().filter(|s| s.turn) {
-                    println!("  +{:5.2} h {:.3} {:.3} {:12} Kurs {:3.0} TWA {:4.0} Wind {:3.0}/{:.0}  {:.1} kn über Grund {:.1}  Strom {:.1} Welle {:.1} Lage {:.0} {}",
-                        (s.time - p.departure) / 3600.0, s.pos.lat, s.pos.lon, s.sail, s.heading, s.twa, s.wind_from, s.wind, s.stw, s.sog, s.drift, s.hs, s.heel, s.flags);
+                    println!(
+                        "  +{:5.2} h {:.3} {:.3} {:12} Kurs {:3.0} TWA {:4.0} Wind {:3.0}/{:.0}  {:.1} kn über Grund {:.1}  Strom {:.1} Welle {:.1} Lage {:.0} {}",
+                        (s.time - p.departure) / 3600.0,
+                        s.pos.lat,
+                        s.pos.lon,
+                        s.sail,
+                        s.heading,
+                        s.twa,
+                        s.wind_from,
+                        s.wind,
+                        s.stw,
+                        s.sog,
+                        s.drift,
+                        s.hs,
+                        s.heel,
+                        s.flags
+                    );
                 }
             }
         }

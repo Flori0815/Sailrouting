@@ -1,0 +1,25 @@
+name: Seite bauen
+description: Router nach WASM, aktuelle Vorhersage, fertige Seite in web/dist
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - shell: bash
+      run: |
+        rustup target add wasm32-unknown-unknown
+        pip install -q eccodes numpy scipy
+    - uses: actions/cache@v4
+      with:
+        path: ~/.cargo/bin/wasm-bindgen
+        key: wasm-bindgen-${{ runner.os }}-${{ hashFiles('router/Cargo.lock') }}
+    - shell: bash
+      run: |
+        python tools/forecast.py web/public/forecast &
+        fetch=$!
+        scripts/build_wasm.sh
+        wait $fetch
+    - shell: bash
+      working-directory: web
+      run: npm ci && npm run build

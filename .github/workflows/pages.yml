@@ -1,0 +1,33 @@
+# Baut die Seite mit frischer Vorhersage und veröffentlicht sie. Die Daten kommen nur in das
+# Paket für Pages, nicht ins Repo. Scheitert der Lauf, bleibt die vorige Fassung stehen.
+name: Pages
+on:
+  push:
+    branches: [main]
+  schedule:
+    # ICON-D2 rechnet alle 3 h und liegt gut 2 h später bereit, der Strom des BSH um 6 und 18 Uhr UTC
+    - cron: "25 2/3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency: pages
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/build
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web/dist
+      - id: deploy
+        uses: actions/deploy-pages@v4

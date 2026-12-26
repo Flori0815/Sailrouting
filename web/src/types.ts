@@ -1,0 +1,85 @@
+export interface Pos {
+  lat: number;
+  lon: number;
+}
+
+export interface Settings {
+  limits: { heel: number; waveDrag: number; without: string[] };
+  depth: number;
+  avoidRestricted: boolean;
+  motorBelow: number;
+  motorSpeed: number;
+  harbour: number;
+  maxWind: number;
+  maxHs: number;
+}
+
+export interface Request {
+  points: Pos[];
+  departure: number;
+  settings: Settings;
+  zones: Pos[][];
+  brief: boolean;
+}
+
+/** Zustand zu Beginn eines Teilschritts, Einheiten wie im Router: kn, Grad, m, s seit 1970 */
+export interface Sample {
+  pos: Pos;
+  time: number;
+  turn: boolean;
+  sail: string;
+  wind: number;
+  windFrom: number;
+  gust: number;
+  twa: number;
+  aws: number;
+  awa: number;
+  heel: number;
+  heading: number;
+  stw: number;
+  sog: number;
+  cog: number;
+  drift: number;
+  set: number;
+  hs: number;
+  tp: number;
+  waveFrom: number;
+  flags: number;
+  over: boolean;
+  /** Der Kurs liegt nicht an, es geht mit kurzen Schlägen nach Luv */
+  short: boolean;
+  tideRepeated: boolean;
+}
+
+export interface Plan {
+  departure: number;
+  arrival: number;
+  distance: number;
+  motorHours: number;
+  tacks: number;
+  gybes: number;
+  maxWind: number;
+  maxGust: number;
+  maxHs: number;
+  maxHeel: number;
+  upwind: number;
+  samples: Sample[];
+  isochrones: [number, [Pos, Pos][]][];
+  notes: string[];
+}
+
+export interface ForecastIndex {
+  made: number;
+  failed: string[];
+  grids: Record<string, { start: number; hours: number[] }>;
+}
+
+export type Job =
+  | { id: number; kind: "plan"; request: Request }
+  | { id: number; kind: "field"; places: Float64Array; time: number };
+
+export type Answer =
+  | { kind: "ready"; forecast: ForecastIndex }
+  | { kind: "failed"; error: string }
+  | { id: number; kind: "plan"; plan?: Plan; error?: string }
+  | { id: number; kind: "field"; values: Float32Array };

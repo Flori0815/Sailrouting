@@ -220,7 +220,12 @@ impl Area {
         self.cell(p).map_or(BLOCKED, |(r, c)| self.flags[r * self.cols + c])
     }
 
-    fn coarse(&self, p: Pos) -> Option<usize> {
+    /// Zahl der Blöcke und Block eines Orts, zum Merken von Werten je Gegend
+    pub fn blocks(&self) -> usize {
+        self.open.len()
+    }
+
+    pub fn coarse(&self, p: Pos) -> Option<usize> {
         self.cell(p).map(|(r, c)| r / self.k * self.wide + c / self.k)
     }
 
@@ -272,10 +277,7 @@ impl Area {
                 if (r, c) == (r0, c0) {
                     return Some(p);
                 }
-                return Some(Pos {
-                    lat: self.bounds.south + (r as f64 + 0.5) / self.per_lat,
-                    lon: self.bounds.west + (c as f64 + 0.5) / self.per_lon,
-                });
+                return Some(Pos { lat: self.bounds.south + (r as f64 + 0.5) / self.per_lat, lon: self.bounds.west + (c as f64 + 0.5) / self.per_lon });
             }
         }
         None
@@ -402,10 +404,8 @@ impl Area {
     /// Kürzester Seeweg zum Ziel für jeden Block, sm. Nie länger als der wahre, darum taugt er als
     /// untere Schranke der Suche: Ein Block gilt als offen, sobald eine Zelle darin offen ist.
     pub fn distances(&self, goal: Pos) -> Distances {
-        const STEPS: [(isize, isize); 16] = [
-            (0, 1), (1, 0), (0, -1), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1),
-            (1, 2), (2, 1), (-1, 2), (-2, 1), (1, -2), (2, -1), (-1, -2), (-2, -1),
-        ];
+        const STEPS: [(isize, isize); 16] =
+            [(0, 1), (1, 0), (0, -1), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1), (1, 2), (2, 1), (-1, 2), (-2, 1), (1, -2), (2, -1), (-1, -2), (-2, -1)];
         let mut dist = vec![f32::INFINITY; self.open.len()];
         let mut queue = BinaryHeap::new();
         // Positive f32 sortieren sich wie ihre Bits

@@ -93,6 +93,20 @@ def features(b):
     return out
 
 
+def fill(mask, t):
+    """Dreieck füllen, wo der Mittelpunkt der Zelle darin liegt. PIL nimmt jede berührte Zelle, und
+    zwischen zwei Sperrzonen ginge so die schmale Rinne verloren."""
+    if len(t) != 3:
+        return
+    x0, y0 = np.maximum(np.floor(t.min(0)).astype(int), 0)
+    x1, y1 = np.minimum(np.ceil(t.max(0)).astype(int) + 1, (COLS, ROWS))
+    if x1 <= x0 or y1 <= y0:
+        return
+    y, x = np.ogrid[y0:y1, x0:x1]
+    sides = [(b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]) for a, b in zip(t, np.roll(t, -1, 0))]
+    mask[y0:y1, x0:x1] |= ((sides[0] >= 0) & (sides[1] >= 0) & (sides[2] >= 0)) | ((sides[0] <= 0) & (sides[1] <= 0) & (sides[2] <= 0))
+
+
 def code(depth):
     return 1 + min(125, max(0, math.floor(2 * depth)))
 
@@ -100,17 +114,22 @@ def code(depth):
 def draw_all(cells):
     depth = Image.new("L", (COLS, ROWS), UNKNOWN)
     limited = Image.new("1", (COLS, ROWS), 0)
-    closed = Image.new("1", (COLS, ROWS), 0)
+    closed = np.zeros((ROWS, COLS), bool)
+    dredged = Image.new("1", (COLS, ROWS), 0)
     for name, objects in cells:
         pen = ImageDraw.Draw(depth)
         area = lambda draw, g, v: [draw.polygon([tuple(q) for q in t], fill=v) for t in g if len(t) == 3]
         for kinds, value in (
-            ({DEPARE, DRGARE}, lambda a: code(a.get(DRVAL1, 0))),
+            ({DEPARE}, lambda a: code(a.get(DRVAL1, 0))),
+            # Danach die Baggerrinnen: Sie sind oft schmaler als eine Zelle und sollen nicht abreißen
+            ({DRGARE}, lambda a: code(a.get(DRVAL1, 0))),
             ({UNSARE, LNDARE, HULKES, PONTON, FLODOC, SLCONS}, lambda a: BLOCKED),
         ):
             for k, a, g in objects:
                 if k in kinds:
                     area(pen, g, value(a))
+                    if k == DRGARE:
+                        area(ImageDraw.Draw(dredged), g, 1)
         for k, a, g in objects:
             if k in (OBSTRN, WRECKS, UWTROC):
                 # Ohne Tiefenangabe gilt die Stelle als trockenfallend
@@ -127,17 +146,24 @@ def draw_all(cells):
             elif k == OFSPLF:
                 for t in g:
                     x, y = t.mean(0)
-                    ImageDraw.Draw(closed).ellipse([x - 3, y - 3, x + 3, y + 3], fill=1)
+                    r, c = np.ogrid[:7, :7]
+                    y, x = max(0, round(y) - 3), max(0, round(x) - 3)
+                    spot = closed[y : y + 7, x : x + 7]
+                    spot |= ((r - 3) ** 2 + (c - 3) ** 2 <= 9)[: spot.shape[0], : spot.shape[1]]
             elif k == BRIDGE and not OPENING & set(str(a.get(CATBRG, "")).split(",")) and a.get(VERCLR, 0) < AIR_DRAFT:
                 area(pen, g, BLOCKED)
             elif k == RESARE:
                 rule = str(a.get(RESTRN, "")).split(",")
                 if "7" in rule or "14" in rule:
-                    area(ImageDraw.Draw(closed), g, 1)
+                    for t in g:
+                        fill(closed, t)
                 elif "8" in rule:
                     area(ImageDraw.Draw(limited), g, 1)
     out = np.array(depth)
-    out[np.array(closed)] = BLOCKED
+    # Eine Baggerrinne durch eine Sperrzone bleibt offen, wo sie nur eine Zelle schmal ist
+    p = np.pad(closed, 1, mode="edge")
+    inside = closed & p[:-2, 1:-1] & p[2:, 1:-1] & p[1:-1, :-2] & p[1:-1, 2:]
+    out[np.where(np.array(dredged), inside, closed)] = BLOCKED
     return out | (np.array(limited).astype(np.uint8) << 7)
 
 

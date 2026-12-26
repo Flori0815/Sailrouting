@@ -200,7 +200,7 @@ impl Slice<'_> {
     }
 
     /// Windwinkel mit der höchsten Fahrt nach Luv und nach Lee
-    pub fn vmg(&self) -> [f64; 2] {
+    pub fn vmg(&self) -> (f64, f64) {
         let mut best = [(0.0, 45.0), (0.0, 170.0)];
         let mut test = |twa: f64| {
             let v = self.best(self.twd - twa).speed * (twa * RAD).cos();
@@ -213,7 +213,7 @@ impl Slice<'_> {
         // Am Wind liegt es zwischen 35 und 60°, vor dem Wind oberhalb von 130°
         (0..13).for_each(|i| test(36.0 + 2.0 * i as f64));
         (0..11).for_each(|i| test(130.0 + 5.0 * i as f64));
-        best.map(|b| b.1)
+        (best[0].1, best[1].1)
     }
 }
 

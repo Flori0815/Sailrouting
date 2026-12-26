@@ -24,6 +24,20 @@ impl Router {
         Ok(())
     }
 
+    /// Wetter auf einem Gitter für die Pfeile auf der Karte, je Ort neun Werte: Wind nach Nord und Ost,
+    /// Böen, Strom nach Nord und Ost, Hs, Tp, Wellen woher, Wasser (1) oder Land (0). Ohne Vorhersage NaN.
+    pub fn field(&self, places: &[f64], time: f64) -> Vec<f32> {
+        let f = &self.inner.forecast;
+        places
+            .chunks_exact(2)
+            .flat_map(|p| {
+                let p = crate::geo::Pos { lat: p[0], lon: p[1] };
+                let wet = if f.wet(p) == Some(false) { 0.0 } else { 1.0 };
+                f.at(p, time).map_or([f32::NAN; 9], |w| [w.wind[0], w.wind[1], w.gust, w.current[0], w.current[1], w.hs, w.tp, w.wave_from, wet].map(|v| v as f32))
+            })
+            .collect()
+    }
+
     pub fn plan(&mut self, request: &str) -> Result<String, String> {
         serde_json::to_string(&self.inner.plan(&parse(request)?)?).map_err(|e| e.to_string())
     }
