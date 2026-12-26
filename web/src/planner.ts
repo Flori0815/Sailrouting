@@ -6,6 +6,9 @@ import type { Glyphs, Kind } from "./glyphs.ts";
 import { HARBOURS, nameOf } from "./harbours.ts";
 import { area, dot, line, marker, spot, type Feature, type Sheet } from "./map.ts";
 import { at, bearing, dayOf, departures, duration, gpx, GROUPS, legs, moment, number, onDay, SAILS, type Leg } from "./plan.ts";
+import type { Bench } from "./pilot.ts";
+import { judge, VERDICTS, type Trip } from "./trip.ts";
+import { along } from "./report.ts";
 import { KINDS, SCENARIO, surprise, type Play, type Scenario } from "./weather.ts";
 import { LocalStore, newId, type SavedRoute, type Store } from "./sync.ts";
 import type { ForecastIndex, Plan, Pos, Request, Settings } from "./types.ts";
@@ -53,15 +56,20 @@ export interface Host {
   client: Client;
   glyphs: Glyphs;
   store: () => Store;
-  /** Ist der Törnplaner gerade zu sehen? */
+  /** Ist die Route gerade zu sehen, darf man sie auf der Karte ändern? */
   active: () => boolean;
+  editing: () => boolean;
+  /** Der Törn hat sich geändert */
+  changed: (trip: Trip) => void;
+  /** Weiter zum Überblick */
+  onward: () => void;
   /** Eigene Position, an Bord */
   here: () => Pos | null;
   /** Route zum Abfahren an den Plotter geben, nur an Bord */
   drive: ((name: string, points: Pos[]) => Promise<void>) | null;
 }
 
-export function startPlanner({ sheet, client: real, glyphs, store: shelf, active, here, drive }: Host) {
+export function startPlanner({ sheet, client: real, glyphs, store: shelf, active, editing, changed: tell, onward, here, drive }: Host) {
 const map = sheet.map;
 /** Rechnet mit der Vorhersage oder mit erfundenem Wetter */
 let client = real;
@@ -118,7 +126,7 @@ function drawFences() {
 }
 
 map.on("click", ({ lngLat }) => {
-  if (!active()) return;
+  if (!editing()) return;
   const p = { lat: lngLat.lat, lon: lngLat.lng };
   if (mode === "zone") {
     fence.push(p);
@@ -131,6 +139,7 @@ map.on("click", ({ lngLat }) => {
 });
 
 const degrees = (v: number, [plus, minus]: [string, string]) => `${Math.floor(Math.abs(v))}°${number((Math.abs(v) % 1) * 60, 1)}′ ${v < 0 ? minus : plus}`;
+const place = (p: Pos) => nameOf(p) ?? `${degrees(p.lat, ["N", "S"])} ${degrees(p.lon, ["O", "W"])}`;
 const label = (i: number) => (i === 0 ? "S" : i === store.points.length - 1 ? "Z" : String(i));
 
 function drawPoints() {
@@ -167,7 +176,8 @@ function drawPoints() {
         changed();
         setMode("none");
       };
-      return make("li", {}, make("b", { textContent: label(i) }), select, remove);
+      const role = i === 0 ? "Von" : i === store.points.length - 1 ? "Nach" : "Über";
+      return make("li", {}, make("span", {}, make("b", { textContent: label(i) }), role), select, ...(store.points.length > 2 ? [remove] : []));
     }),
   );
 }
@@ -260,7 +270,7 @@ async function drawSaved() {
     }),
   );
 }
-const routeName = () => [store.points[0], store.points.at(-1)!].map((p) => nameOf(p) ?? `${degrees(p.lat, ["N", "S"])} ${degrees(p.lon, ["O", "W"])}`).join(" – ");
+const routeName = () => [store.points[0], store.points.at(-1)!].map(place).join(" – ");
 $("save").onclick = async () => {
   if (store.points.length < 2) return;
   const field = $<HTMLInputElement>("save-name");
@@ -274,6 +284,23 @@ $("save").onclick = async () => {
 const request = (t: number, brief: boolean): Request => ({ points: store.points, departure: t, settings: store.settings, zones: store.zones, brief });
 let running = false;
 let again = false;
+let failure = "";
+const trip = (): Trip => ({
+  name: store.points.length > 1 ? routeName() : "",
+  points: store.points,
+  names: store.points.map(place),
+  zones: store.zones.length,
+  departure,
+  settings: store.settings,
+  plan,
+  legs: table,
+  goal: plan && goal(),
+  error: failure,
+  busy: running,
+  forecast,
+  end: dataEnd,
+  invented: play !== null,
+});
 let comparing = 0;
 
 function changed() {
@@ -295,6 +322,7 @@ async function calculate() {
   $("compare").hidden = store.points.length < 2;
   if (store.points.length < 2) return show(null);
   running = true;
+  tell(trip());
   $("result").hidden = false;
   $("result").replaceChildren(make("p", { className: "facts", textContent: "Route wird berechnet …" }));
   let next: Plan | null = null;
@@ -314,6 +342,7 @@ async function calculate() {
 
 function show(next: Plan | null, error = "") {
   plan = next;
+  failure = error;
   table = plan ? legs(plan) : [];
   drawResult(error);
   drawTrack();
@@ -323,7 +352,8 @@ function show(next: Plan | null, error = "") {
   const time = $<HTMLInputElement>("time");
   time.min = String(plan?.departure ?? departure);
   time.max = String(plan?.arrival ?? Math.max(departure + 3600, forecastEnd));
-  if (active()) setTime(plan?.departure ?? departure);
+  setTime(plan?.departure ?? departure);
+  tell(trip());
 }
 
 function drawResult(error: string) {
@@ -331,22 +361,23 @@ function drawResult(error: string) {
   box.hidden = !plan && !error;
   if (!plan) return box.replaceChildren(make("p", { className: "error", textContent: `${error}.` }));
   const p = plan;
-  const hours = (h: number) => duration(h * 3600);
-  const facts = [`${number(p.distance, 1)} sm`, p.tacks ? `${p.tacks} ${p.tacks === 1 ? "Wende" : "Wenden"}` : "", p.gybes ? `${p.gybes} ${p.gybes === 1 ? "Halse" : "Halsen"}` : "", p.motorHours > 0.02 ? `${hours(p.motorHours)} Motor` : "", p.upwind > 0.05 ? `${number(100 * p.upwind)} % am Wind` : ""];
-  const save = make("button", { type: "button", textContent: "GPX für AvNav und Plotter" });
-  save.onclick = () => {
-    const url = URL.createObjectURL(new Blob([gpx(p, goal(), routeName() + (play ? " (erfundenes Wetter)" : ""))], { type: "application/gpx+xml" }));
-    make("a", { href: url, download: `obrigado-${local(p.departure).replace(/[-:]/g, "").replace("T", "-")}.gpx` }).click();
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
-  };
-  const go = make("button", { type: "button", className: "main", textContent: "Diese Route fahren" });
-  go.onclick = () => void attempt(drive!(routeName(), [...table.map((l) => l.from), goal()]));
+  const facts = [`${number(p.distance, 1)} sm`, p.tacks ? `${p.tacks} ${p.tacks === 1 ? "Wende" : "Wenden"}` : "", p.motorHours > 0.02 ? `${duration(p.motorHours * 3600)} Motor` : ""];
+  const { level, reasons } = judge(trip(), Date.now() / 1000, play ? 0 : along(forecast?.reports ?? {}, p.samples.map((s) => s.pos)).warnings.length);
+  const go = make("button", { type: "button", textContent: "Diese Route fahren", onclick: () => void ride() });
   box.replaceChildren(
     make("div", { className: "big" }, make("strong", { textContent: duration(p.arrival - p.departure) }), make("span", { textContent: `Ankunft ${onDay(p.arrival)}` })),
-    make("p", { className: "facts" }, facts.filter(Boolean).join(" · "), make("br"), `Wind bis ${number(p.maxWind)} kn, Böen ${number(p.maxGust)} kn, Wellen bis ${number(p.maxHs, 1)} m, Lage bis ${number(p.maxHeel)}°`),
-    ...(p.notes.length ? [make("ul", { className: "notes" }, ...p.notes.map((n) => make("li", { textContent: n })))] : []),
-    make("div", { className: "row" }, ...(drive && !play ? [go] : []), save),
+    make("p", { className: "facts" }, facts.filter(Boolean).join(" · "), make("br"), `Wind bis ${number(p.maxWind)} kn, Böen ${number(p.maxGust)} kn, Wellen bis ${number(p.maxHs, 1)} m`),
+    make("div", { className: `verdict ${level}` }, make("b", { textContent: VERDICTS[level] }), ...reasons.slice(0, 2).map((t) => make("span", { textContent: t })), ...(reasons.length > 2 ? [make("span", { textContent: `Und ${reasons.length - 2} weitere Hinweise im Überblick.` })] : [])),
+    make("div", { className: "row" }, make("button", { type: "button", className: "main", textContent: "Alles auf einen Blick", onclick: onward }), ...(drive && !play ? [go] : [])),
   );
+}
+
+const ride = () => attempt(drive!(routeName(), [...table.map((l) => l.from), goal()]));
+function download() {
+  if (!plan) return;
+  const url = URL.createObjectURL(new Blob([gpx(plan, goal(), routeName() + (play ? " (erfundenes Wetter)" : ""))], { type: "application/gpx+xml" }));
+  make("a", { href: url, download: `obrigado-${local(plan.departure).replace(/[-:]/g, "").replace("T", "-")}.gpx` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 /** Letzter Punkt der gerechneten Route; er kann neben dem gesetzten Ziel liegen */
@@ -394,7 +425,7 @@ function drawTable() {
     return row;
   });
   const head = ["Zeit", "Manöver, Segel", "Kurs, Wind ein", "Wind", "sm"].map((t) => make("th", { textContent: t }));
-  box.replaceChildren(make("h2", { textContent: "Törnplan" }), make("table", {}, make("thead", {}, make("tr", {}, ...head)), make("tbody", {}, ...body)));
+  box.replaceChildren(make("summary", { textContent: `Schläge im Einzelnen (${table.length})` }), make("table", {}, make("thead", {}, make("tr", {}, ...head)), make("tbody", {}, ...body)));
 }
 
 // Zeitleiste
@@ -403,6 +434,8 @@ const LAYERS: [Kind | null, string][] = [["wind", "Wind"], ["current", "Strom"],
 let layer: Kind | null = "wind";
 function drawLayers() {
   const used = [...new Set(table.map((l) => SAILS[l.sail].group))];
+  const more = make("button", { type: "button", className: "more", textContent: $("dock").classList.contains("open") ? "Weniger" : "Mehr Werte" });
+  more.onclick = () => ($("dock").classList.toggle("open"), drawLayers());
   $("layers").replaceChildren(
     ...LAYERS.map(([kind, name]) => {
       const b = make("button", { type: "button", textContent: name, ariaPressed: String(kind === layer) });
@@ -414,6 +447,7 @@ function drawLayers() {
       return b;
     }),
     make("span", { className: "legend" }, ...used.map((g) => make("span", {}, make("i", { className: "sail", style: `background:${GROUPS[g].color}` }), GROUPS[g].name))),
+    more,
   );
 }
 
@@ -430,13 +464,13 @@ function drawStrip() {
   const line = (get: (s: Plan["samples"][0]) => number) => "M" + [...p.samples, { ...p.samples.at(-1)!, time: p.arrival }].map((s) => `${x(s.time).toFixed(1)},${y(get(s)).toFixed(1)}`).join("L");
   const grid = [0, 1, 2].map((i) => (top * i) / 2);
   box.innerHTML = `<svg viewBox="0 0 ${wide} 74" role="img" aria-label="Wind und Böen über der Zeit, darunter die Segel">
-    ${grid.map((v) => `<path d="M8,${y(v)}H${wide - 8}" stroke="#e1e6eb"/>`).join("")}
-    <path d="${line((s) => s.gust)}" fill="none" stroke="#6aabf1" stroke-width="1.5" stroke-dasharray="4 3"/>
-    <path d="${line((s) => s.wind)}" fill="none" stroke="#1757ac" stroke-width="2"/>
+    ${grid.map((v) => `<path d="M8,${y(v)}H${wide - 8}" stroke="var(--line)"/>`).join("")}
+    <path d="${line((s) => s.gust)}" fill="none" stroke="var(--gust)" stroke-width="1.5" stroke-dasharray="4 3"/>
+    <path d="${line((s) => s.wind)}" fill="none" stroke="var(--wind)" stroke-width="2"/>
     ${grid.slice(1).map((v) => `<text x="10" y="${y(v) + 11}">${number(v)} kn</text>`).join("")}
     <text x="${wide - 10}" y="11" text-anchor="end">Wind, gestrichelt Böen</text>
     ${table.map((l) => `<rect x="${x(l.start) + 0.5}" y="62" width="${Math.max(0.5, x(l.end) - x(l.start) - 1)}" height="10" fill="${GROUPS[SAILS[l.sail].group].color}"/>`).join("")}
-    <path id="cursor" stroke="#16212e" stroke-width="1.5"/></svg>`;
+    <path id="cursor" stroke="var(--ink)" stroke-width="1.5"/></svg>`;
   drawCursor();
 }
 function drawCursor() {
@@ -460,10 +494,11 @@ function setTime(t: number, pan = false) {
   $("table").querySelectorAll("tbody tr").forEach((r, k) => r.classList.toggle("now", k === i));
   show([
     ["Zeit", at(t)],
-    ["Segel", s.short ? "kurze Schläge" : SAILS[s.sail].name],
-    ["Steuerkurs", bearing(s.heading)],
-    ["Fahrt, ü. Grund", `${number(s.stw, 1)} / ${number(s.sog, 1)} kn`],
     ["Wind aus", `${bearing(s.windFrom)} ${number(s.wind)} kn`],
+    ["Segel", s.short ? "kurze Schläge" : SAILS[s.sail].name],
+    ["Fahrt", `${number(s.stw, 1)} kn`],
+    ["Über Grund", `${number(s.sog, 1)} kn`],
+    ["Steuerkurs", bearing(s.heading)],
     ["Zum Bug", `${number(Math.abs(s.twa))}° ${s.twa < 0 ? "Bb" : "Stb"}`],
     ["Scheinbar", `${number(Math.abs(s.awa))}° ${number(s.aws)} kn`],
     ["Lage", `${number(s.heel)}°`],
@@ -593,11 +628,9 @@ function begin() {
       return void calculate();
     }
     const run = f.grids.wind_near ?? f.grids.wind_far;
-    const age = (Date.now() / 1000 - f.made) / 3600;
-    const sources: Record<string, string> = { wind_near: "Wind (48 h)", wind_far: "Wind (5 Tage)", waves_near: "Wellen", waves_far: "Wellen (5 Tage)", current_db: "Strom Deutsche Bucht", current_wb: "Strom westliche Ostsee", current_far: "Strom außerhalb" };
-    const missing = f.failed.map((n) => sources[n] ?? n);
-    $("status").textContent = `DWD-Lauf ${onDay(run.start)}, reicht bis ${onDay(forecastEnd)}.${age > 12 ? ` Achtung, ${number(age)} h alt.` : ""}${missing.length ? ` Es fehlt: ${missing.join(", ")}.` : ""}`;
+    $("status").textContent = "";
     glyphs.refresh();
+    // Eine alte Vorhersage an Bord: lieber ihr Anfang als gar kein Plan
     if (departure > forecastEnd) departure = run.start;
     when.value = local(departure);
     calculate();
@@ -606,6 +639,7 @@ function begin() {
     if (c !== client) return;
     $("status").textContent = `Laden fehlgeschlagen: ${e.message}`;
     $("status").className = "error";
+    tell(trip());
   },
   );
 }
@@ -671,13 +705,36 @@ function drawPlay() {
 }
 drawPlay();
 
+/** Für die Planungshilfe: rechnet mit den Grenzen der Crew, ohne den Törn zu ändern */
+const bench: Omit<Bench, "propose" | "now"> = {
+  trip,
+  here,
+  field: (p, t) => client.field(p, t),
+  plan: (points, t, brief) => client.plan({ ...request(t, brief), points }),
+};
+
 return {
   overview,
+  trip,
+  bench,
+  ride,
+  download,
+  /** Zeit auf der Karte, aus der Zeitleiste im Überblick */
+  setTime,
+  /** Vorschlag übernehmen */
+  take(points: Pos[], t: number) {
+    store.points = points.map(({ lat, lon }) => ({ lat, lon }));
+    departure = t;
+    when.value = local(t);
+    changed();
+    overview();
+  },
   field: (p: Float64Array, t: number) => client.field(p, t),
   settings: () => store.settings,
   refresh: drawSaved,
   /** Beim Wechsel der Ansicht: eigene Zeichnung zeigen oder wegräumen */
-  toggle(on: boolean) {
+  toggle(on: boolean, edit = on) {
+    if (!edit) setMode("none");
     pins.forEach((p) => (on ? p.addTo(map) : p.remove()));
     drawTrack();
     if (on) {

@@ -9,12 +9,14 @@
   </head>
   <body>
     <nav id="rail" aria-label="Ansichten">
-      <button type="button" data-go="drive" class=board-only><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c4 5 4 12 3 18H9C8 14 8 7 12 2z"/></svg>Fahrt</button>
-      <button type="button" data-go="plan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19c6 0 3-8 8-8s3-6 8-6M4 19h.01M20 5h.01" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>Törn</button>
+      <button type="button" data-go="plan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19c6 0 3-8 8-8s3-6 8-6M4 19h.01M20 5h.01" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>Planen</button>
+      <button type="button" data-go="brief"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v9H4zM14 4h6v5h-6zM14 12h6v8h-6zM4 16h7v4H4z"/></svg>Überblick</button>
+      <button type="button" data-go="drive" class="board-only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c4 5 4 12 3 18H9C8 14 8 7 12 2z"/></svg>Fahrt</button>
       <button type="button" data-go="log"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h12l2 2v16H5zM8 8h8M8 12h8M8 16h5" fill="none" stroke="currentColor" stroke-width="2"/></svg>Logbuch</button>
-      <button type="button" data-go="setup"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4.500v5M9 14.500v5" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"/></svg>Mehr</button>
+      <button type="button" data-go="setup"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4.500v5M9 14.500v5" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"/></svg>Boot</button>
       <button type="button" id="night" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14A8.500 8.500 0 0 1 10 4a8.500 8.500 0 1 0 10 10z"/></svg>Nacht</button>
     </nav>
+    <header id="top"><span id="title"></span><button type="button" id="origins" aria-haspopup="dialog" aria-label="Woher die Daten kommen und wie alt sie sind"></button></header>
     <main id="chart">
       <div id="map" aria-label="Seekarte"></div>
       <ul id="alarms" class="board-only" aria-live="assertive"></ul>
@@ -29,25 +31,21 @@
     <aside id="panel">
       <div id="live" data-view="drive"></div>
       <div data-view="plan">
-      <header>
-        <h1>Törnplaner Obrigado</h1>
-        <p id="status" role="status">Karte und Vorhersage werden geladen …</p>
-      </header>
-
       <section aria-labelledby="h-route">
-        <h2 id="h-route">Route</h2>
+        <h1 id="h-route">Wohin soll es gehen?</h1>
+        <p id="status" role="status">Karte und Vorhersage werden geladen …</p>
         <ol id="points"></ol>
-        <div class="row">
-          <button id="add" type="button">Wegpunkt setzen</button>
-          <button id="turn" type="button">Umkehren</button>
-          <button id="zone" type="button">Sperrfläche zeichnen</button>
-        </div>
-        <div id="zones" class="row"></div>
+        <label class="field" for="departure">Ablegen <input id="departure" type="datetime-local" step="900" /></label>
         <p id="hint" class="hint" hidden></p>
-        <label class="field" for="departure">Abfahrt <input id="departure" type="datetime-local" step="900" /></label>
+        <div class="row">
+          <button id="add" type="button">Zwischenpunkt</button>
+          <button id="turn" type="button">Umkehren</button>
+        </div>
       </section>
 
       <section id="result" aria-live="polite" hidden></section>
+
+      <section id="ask" aria-labelledby="h-ask"></section>
 
       <section aria-labelledby="h-compare" id="compare" hidden>
         <h2 id="h-compare">Wann ablegen?</h2>
@@ -56,12 +54,7 @@
         <ol id="departures" tabindex="0" aria-label="Abfahrten"></ol>
       </section>
 
-      <section id="table" hidden></section>
-
-      <details id="settings">
-        <summary>Boot und Grenzen</summary>
-        <form id="form"></form>
-      </details>
+      <details id="table" hidden></details>
 
       <details id="saved-box">
         <summary>Gespeicherte Routen</summary>
@@ -69,8 +62,20 @@
         <ul id="saved"></ul>
       </details>
 
+      <details id="settings">
+        <summary>Unsere Grenzen, Segel, Motor</summary>
+        <form id="form"></form>
+      </details>
+
+      <details id="fences">
+        <summary>Gebiete sperren</summary>
+        <p class="hint">Durch eine Sperrfläche plant der Router nicht.</p>
+        <div class="row"><button id="zone" type="button">Sperrfläche zeichnen</button></div>
+        <div id="zones" class="row"></div>
+      </details>
+
       <details id="expert">
-        <summary>Experten: Wetter erfinden</summary>
+        <summary>Wetter erfinden, zum Üben</summary>
         <div id="play"></div>
       </details>
 
@@ -79,9 +84,10 @@
         <p>Karte: <a href="https://freenauticalchart.net/">freenauticalchart.net</a> aus Daten des BSH, auch für die Tiefen. Wind und Wellen: Deutscher Wetterdienst, bearbeitet. Strom: Data provided by BSH, CC BY 4.0, bearbeitet. Fahrt des Boots: <a href="https://flori0815.github.io/SailSim/">SailSim</a>. <a href="lizenzen.txt">Lizenzen</a></p>
       </footer>
       </div>
+      <div id="brief" data-view="brief"></div>
       <div data-view="log">
         <h1>Logbuch</h1>
-        <p id="log-off">Das Logbuch liegt in deinem privaten Repo. Unter „Mehr“ verbindest du diese Seite damit.</p>
+        <p id="log-off">Das Logbuch liegt in deinem privaten Repo. Unter „Boot“ verbindest du diese Seite damit.</p>
         <div id="log-on" hidden>
           <div class="row"><input id="log-text" type="text" placeholder="Was ist passiert?" aria-label="Freier Eintrag" /><button id="log-add" type="button" class="main">Eintragen</button></div>
           <div id="log-ask" hidden></div>
@@ -97,5 +103,6 @@
       <div id="strip"></div>
       <input id="time" type="range" step="60" aria-label="Zeit" />
     </div>
+    <dialog id="sheet" aria-labelledby="sheet-title"></dialog>
   </body>
 </html>

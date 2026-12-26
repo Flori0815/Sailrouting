@@ -1,8 +1,9 @@
 /** Fahrt: Lage vom Bordserver, Instrumente, AIS, Alarme */
 import { Popup } from "maplibre-gl";
 import type { Client } from "./client.ts";
-import { $, attempt, button, make } from "./dom.ts";
+import { $, attempt, button, make, renew } from "./dom.ts";
 import { circle, dot, line, marker, spot, type Feature, type Sheet } from "./map.ts";
+import { ago, type Sensors } from "./origins.ts";
 import { at, bearing, duration, number, SAILS } from "./plan.ts";
 import { api } from "./sync.ts";
 import type { Pos, Settings, Target } from "./types.ts";
@@ -41,6 +42,7 @@ export interface Snapshot {
   mob: { pos: Pos; time: number } | null;
   ships: Ship[];
   alarms: { id: string; text: string; quiet: boolean }[];
+  sensors: Sensors;
 }
 
 const DEPTH = { surface: "Wassertiefe", keel: "Unter dem Kiel", sensor: "Unter dem Geber" };
@@ -57,11 +59,14 @@ export interface Host {
   client: Client;
   settings: () => Settings;
   active: () => boolean;
+  /** Herkunft eines Werts zeigen */
+  explain: (id: string) => void;
 }
 
-export function startLive({ sheet, client, settings, active }: Host) {
+export function startLive({ sheet, client, settings, active, explain }: Host) {
   const map = sheet.map;
   let last: Snapshot | null = null;
+  let more = false;
   let heard = 0;
   let follow = true;
   let courseUp = false;
@@ -152,8 +157,12 @@ export function startLive({ sheet, client, settings, active }: Host) {
     if (on && follow) map.easeTo({ center: spot(p), bearing: courseUp ? (v!.cog ?? map.getBearing()) : 0, offset: courseUp ? [0, map.getContainer().clientHeight / 5] : [0, 0], duration: 450, easing: (t) => t });
   }
 
-  function gauge(name: string, value: string, unit = "", note = "", color = "") {
-    return make("div", { className: "gauge" }, make("span", { textContent: name, style: color && `color:${color}` }), make("strong", {}, value, make("i", { textContent: unit })), ...(note ? [make("small", { textContent: note })] : []));
+  /** Ein Wert; antippen zeigt, woher er kommt */
+  function gauge(name: string, value: string, unit = "", note = "", id = "", color = "") {
+    const s = last?.sensors[id];
+    // Bleibt ein Wert aus, sagt die Kachel, seit wann
+    const text = value === "–" && s ? `seit ${ago(s.age)} still` : note;
+    return make("button", { type: "button", className: "gauge", onclick: () => id && explain(id) }, make("span", { textContent: name, style: color && `color:${color}` }), make("strong", {}, value, make("i", { textContent: unit })), ...(text ? [make("small", { textContent: text })] : []));
   }
   const show = (v: Value | undefined, digits = 1) => (v === null || v === undefined ? "–" : number(v, digits));
   const angle = (v: Value | undefined) => (v === null || v === undefined ? "–" : bearing(v));
@@ -163,23 +172,34 @@ export function startLive({ sheet, client, settings, active }: Host) {
     const s = last?.steer;
     const own = v?.stw ?? v?.sog ?? null;
     const good = target && target.speed > 0 && own !== null ? Math.round((100 * own) / target.speed) : null;
-    const list = [
-      gauge("Fahrt ü. Grund", show(v?.sog), "kn"),
-      gauge("Kurs ü. Grund", angle(v?.cog)),
-      gauge(DEPTH[v?.depthFrom ?? "surface"], show(v?.depth), "m"),
-      gauge("Durchs Wasser", show(v?.stw), "kn"),
-      gauge("Wahrer Wind", show(v?.tws, 0), "kn", v?.twd != null ? `aus ${bearing(v.twd)}` : "", TRUE),
-      gauge("Bug", v?.heading != null ? bearing(v.heading) : angle(v?.compass), "", v && v.heading === null && v.compass !== null ? "Kompass" : ""),
+    const wind = gauge("Wahrer Wind", show(v?.tws, 0), "kn", v?.twd != null ? `aus ${bearing(v.twd)}` : "", "apparent", TRUE);
+    const first = [gauge("Fahrt ü. Grund", show(v?.sog), "kn", "", "speed"), gauge(DEPTH[v?.depthFrom ?? "surface"], show(v?.depth), "m", "", "depth"), wind, gauge("Kurs ü. Grund", angle(v?.cog), "", "", "speed")];
+    const rest = [
+      gauge("Durchs Wasser", show(v?.stw), "kn", "", "water"),
+      gauge("Bug", v?.heading != null ? bearing(v.heading) : angle(v?.compass), "", v && v.heading === null && v.compass !== null ? "Kompass" : "", "heading"),
+      gauge("Scheinbar", show(v?.aws, 0), "kn", v?.awa != null ? `${number(Math.abs(v.awa))}° ${v.awa < 0 ? "Bb" : "Stb"}` : "", "apparent"),
+      gauge("Wasser", show(v?.waterTemp), "°C", "", "water"),
     ];
-    if (s) {
-      list.unshift(
-        gauge(`Wegpunkt ${s.leg + 1}/${s.count}`, bearing(s.bearing), "", miles(s.distance)),
-        gauge("Ablage", miles(Math.abs(s.xte)), "", Math.abs(s.xte) < 0.005 ? "auf der Linie" : s.xte > 0 ? "nach Bb steuern" : "nach Stb steuern"),
-        gauge("Am Ziel", s.arrival ? at(s.arrival) : "–", "", `${miles(s.rest)}${s.arrival && last ? `, ${duration(s.arrival - last.time)}` : ""}`),
-      );
-    }
-    const advice = target?.sail ? make("p", { className: "advice" }, make("b", { textContent: SAILS[target.sail]?.name ?? target.sail }), make("br"), `Polare ${number(target.speed, 1)} kn, Lage ${number(target.heel)}°${good !== null ? `, ihr fahrt ${good} %` : ""}`) : "";
-    $("live").replaceChildren(rose(v?.awa ?? null, v?.aws ?? null, v?.twa ?? null), ...(advice ? [advice] : []), make("div", { className: "gauges" }, ...list), actions());
+    const next = s
+      ? make(
+          "section",
+          { className: "next" },
+          make("small", { textContent: `Zum Wegpunkt ${s.leg + 1} von ${s.count}` }),
+          make("div", {}, make("strong", { textContent: bearing(s.bearing) }), make("span", { textContent: miles(s.distance) })),
+          make("p", { className: Math.abs(s.xte) > 0.1 ? "off" : "", textContent: Math.abs(s.xte) < 0.005 ? "Auf der Linie" : `${miles(Math.abs(s.xte))} neben der Linie, nach ${s.xte > 0 ? "Bb" : "Stb"} steuern` }),
+          make("p", {}, "Am Ziel ", make("b", { textContent: s.arrival ? at(s.arrival) : "–" }), `, noch ${miles(s.rest)}${s.arrival && last ? `, ${duration(s.arrival - last.time)}` : ""}`),
+        )
+      : "";
+    const advice = target?.sail ? make("p", { className: "advice" }, "Segel: ", make("b", { textContent: SAILS[target.sail]?.name ?? target.sail }), make("br"), `Polare ${number(target.speed, 1)} kn, Lage ${number(target.heel)}°${good !== null ? `, ihr fahrt ${good}\u00a0%` : ""}`) : "";
+    renew(
+      $("live"),
+      ...(next ? [next] : []),
+      rose(v?.awa ?? null, v?.aws ?? null, v?.twa ?? null),
+      make("div", { className: "gauges" }, ...first, ...(more ? rest : [])),
+      ...(advice ? [advice] : []),
+      make("div", { className: "row" }, button(more ? "Weniger Werte" : "Mehr Werte", () => ((more = !more), draw())), ...(s ? [] : [button("Törn planen", () => document.querySelector<HTMLButtonElement>("#rail [data-go=plan]")!.click())])),
+      actions(),
+    );
   }
 
   function rose(awa: Value, aws: Value, twa: Value) {
@@ -229,7 +249,7 @@ export function startLive({ sheet, client, settings, active }: Host) {
           make("li", { className: a.quiet ? "quiet" : "" }, a.id === "mob" && last?.values.pos && last.mob ? `${a.text}: ${miles(away(last.values.pos, last.mob.pos))}` : a.text, ...(a.quiet ? [] : [button("Ton aus", () => void attempt(api(`quiet/${a.id}`, "POST")))])),
         )
       : [make("li", { textContent: "Keine Verbindung zum Bordserver" })];
-    $("alarms").replaceChildren(...list);
+    renew($("alarms"), ...list);
   }
 
   // Bedienung der Karte
@@ -286,6 +306,7 @@ export function startLive({ sheet, client, settings, active }: Host) {
   mark();
 
   return {
+    sensors: () => last?.sensors ?? {},
     here: () => last?.values.pos ?? null,
     toggle(on: boolean) {
       if (on) {

@@ -172,3 +172,16 @@ fn demo_is_readable() {
     near(snap.values.tws.unwrap(), 13.0, 2.5);
     near(wrap(snap.values.twd.unwrap() - 250.0), 0.0, 8.0);
 }
+
+#[test]
+fn values_know_their_source() {
+    let mut s = State::default();
+    s.hear("Gateway", Message::Values(vec![(Key::Awa, 30.0), (Key::Aws, 12.0)]), 1.0);
+    s.hear("Rundruf", Message::Values(vec![(Key::Depth, 7.0)]), 3.0);
+    s.hear("Gateway", Message::Values(vec![(Key::Aws, 12.5)]), 3.5);
+    let snap = s.snapshot(21.0, 0.0);
+    // Der Wert ist veraltet und weg, sein Alter steht noch da
+    assert!(snap.values.depth.is_none());
+    let seen: Vec<_> = snap.sensors.iter().map(|(n, s)| (*n, s.from.as_str(), s.age)).collect();
+    assert_eq!(seen, [("apparent", "Gateway", 20.0), ("depth", "Rundruf", 18.0)]);
+}

@@ -1,5 +1,7 @@
 /** Einrichten: an Bord Quellen, Alarme, Karten und Abgleich; auf der Homepage der Zugang zum Logbuch */
 import { $, attempt, button, field, make, toast } from "./dom.ts";
+import { row } from "./freshness.ts";
+import type { Origin, System } from "./origins.ts";
 import { number, onDay } from "./plan.ts";
 import { access, api, GithubStore, setAccess } from "./sync.ts";
 
@@ -12,17 +14,21 @@ interface Config {
   chartDays: number;
   autoLog: boolean;
 }
-export interface System {
-  version: string;
-  clock: number;
-  status: Record<string, { good: number | null; error: string | null; count: number; progress: [number, number] | null }>;
-  charts: Record<string, { bounds?: string; minzoom?: string; maxzoom?: string }>;
-  forecast: number | null;
+/** Was „Boot“ von den anderen Teilen der Seite zeigt */
+interface Extras {
+  helper: () => HTMLElement;
+  origins: () => Origin[];
 }
+const part = (title: string, ...children: (Node | string)[]) => make("details", {}, make("summary", { textContent: title }), ...children);
+const stand = (list: Origin[]) =>
+  ["Wetter", "Karte", "Boot", "Abgleich"].flatMap((g) => {
+    const own = list.filter((o) => o.group === g);
+    return [make("h3", { textContent: g }), ...own.map(row)];
+  });
 
 const NAMES: Record<string, string> = { forecast: "Vorhersage", logbook: "Logbuch", "chart fnc-de": "Seekarte Deutschland", "chart fnc-nl": "Seekarte Niederlande" };
 
-export function startBoardSetup(active: () => boolean) {
+export function startBoardSetup(active: () => boolean, extras: Extras) {
   const box = $("setup");
   const state = make("ul", { className: "status" });
 
@@ -71,35 +77,46 @@ export function startBoardSetup(active: () => boolean) {
     });
     const repo = make("input", { type: "text", value: c.logbook, placeholder: "git@github.com:Name/Repo.git", ariaLabel: "Repo für das Logbuch" });
     const key = make("textarea", { readOnly: true, rows: 3, hidden: true, ariaLabel: "Schlüssel" });
+    // Nach dem Speichern bleibt offen, was offen war
+    const open = [...box.querySelectorAll("details[open] > summary")].map((e) => e.textContent);
     box.replaceChildren(
-      make("h2", { textContent: "Zustand" }),
-      state,
-      make("h2", { textContent: "Instrumente" }),
+      make("h2", { textContent: "Woher die Daten kommen" }),
+      make("p", { className: "hint", textContent: "Antippen zeigt Urheber, Weg und Stand." }),
+      ...stand(extras.origins()),
+      make("h2", { textContent: "Einrichten" }),
+      part("Claude oder Gemini", extras.helper()),
+      part("Instrumente",
       make("ul", { className: "plain" }, ...c.sources.map((s, i) => make("li", {}, label(s), button("✕", () => (c.sources.splice(i, 1), save()), { ariaLabel: `${label(s)} entfernen` })))),
       make("div", { className: "row" }, address, button("Hinzufügen", () => (/^[\w.-]+:\d+$/.test(address.value.trim()) ? add({ kind: "tcp", address: address.value.trim() }) : toast("Form: 192.168.1.1:1000")), { className: "main" })),
       make("div", { className: "row" }, search, ...(c.sources.some((s) => s.kind === "udp") ? [] : [button("Rundruf 10110", () => add({ kind: "udp", port: 10110 }))]), ...(c.sources.some((s) => s.kind === "demo") ? [] : [button("Übungsbetrieb", () => add({ kind: "demo" }))])),
-      make("h2", { textContent: "Alarme" }),
+      ),
+      part("Alarme",
       field("Tiefe unter, m", "0 = aus", value(c.limits.depth, (v) => (c.limits.depth = v), 0.1)),
       field("Schiff kommt näher als, sm", "", value(c.limits.cpa, (v) => (c.limits.cpa = v), 0.1)),
       field("innerhalb von, min", "", value(c.limits.tcpa, (v) => (c.limits.tcpa = v), 1)),
       field("Wegpunkt erreicht bei, sm", "", value(c.limits.arrival, (v) => (c.limits.arrival = v), 0.01)),
-      make("h2", { textContent: "Seekarten" }),
+      ),
+      part("Seekarten",
       field("Niederlande dazu", "Rund 510 MB", check(c.charts.includes("fnc-nl"), (v) => (c.charts = v ? ["fnc-de", "fnc-nl"] : ["fnc-de"]))),
       field("Erneuern alle, Tage", "Rund 550 MB; 0 = nur auf Knopfdruck", value(c.chartDays, (v) => (c.chartDays = Math.round(v)), 1)),
       button("Karten jetzt laden", () => void attempt(api("charts", "POST"), "Sucht nach neuen Karten")),
-      make("h2", { textContent: "Logbuch" }),
+      ),
+      part("Logbuch und Abgleich",
       field("Von selbst eintragen", "Ablegen, Ankommen und jede Stunde unterwegs", check(c.autoLog, (v) => (c.autoLog = v))),
       make("div", { className: "row" }, repo, button("Speichern", () => ((c.logbook = repo.value.trim()), save()))),
       button("Schlüssel für GitHub zeigen", () => void attempt(api<string>("key").then((k) => ((key.value = k), (key.hidden = false), key.select())))),
       key,
       make("p", { className: "hint", textContent: "Den Schlüssel im Repo unter Settings, Deploy keys eintragen und „Allow write access“ ankreuzen." }),
+      ),
+      part("Verbindungen im Einzelnen", state),
     );
+    for (const d of box.querySelectorAll("details")) if (open.includes(d.querySelector("summary")!.textContent)) d.open = true;
     void drawStatus();
   }
   return { refresh: () => active() && void draw() };
 }
 
-export function startHomeSetup(changed: () => void) {
+export function startHomeSetup(changed: () => void, extras: Extras) {
   const box = $("setup");
   const draw = () => {
     const a = access();
@@ -114,6 +131,11 @@ export function startHomeSetup(changed: () => void) {
       draw();
     };
     box.replaceChildren(
+      make("h2", { textContent: "Woher die Daten kommen" }),
+      make("p", { className: "hint", textContent: "Antippen zeigt Urheber, Weg und Stand." }),
+      ...stand(extras.origins()),
+      make("h2", { textContent: "Planen mit Claude oder Gemini" }),
+      extras.helper(),
       make("h2", { textContent: "Abgleich mit dem Boot" }),
       make("p", {}, a ? `Verbunden mit ${a.repo}. Routen und Logbuch sind auf allen Geräten gleich.` : "Mit einem Zugangsschlüssel von GitHub zeigt diese Seite dasselbe Logbuch und dieselben Routen wie der Plotter an Bord."),
       field("Privates Repo", "", repo),
@@ -122,6 +144,5 @@ export function startHomeSetup(changed: () => void) {
       make("p", { className: "hint" }, "Auf GitHub unter Settings, Developer settings, Fine-grained tokens anlegen: nur dieses eine Repo, Recht „Contents: Read and write“. Der Schlüssel bleibt in diesem Browser. Auf fremden Geräten nicht eintragen."),
     );
   };
-  draw();
   return { refresh: draw };
 }

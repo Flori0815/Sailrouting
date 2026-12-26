@@ -152,7 +152,8 @@ async fn server_with_demo() {
     assert!((s["values"]["pos"]["lat"].as_f64().unwrap() - 54.42).abs() < 0.01, "{s}");
     assert!(!s["ships"].as_array().unwrap().is_empty());
     let sys: Value = serde_json::from_str(&get("/api/system").await).unwrap();
-    assert_eq!((&sys["forecast"], &sys["charts"]["fnc-de"]["minzoom"]), (&json!(2000.0), &json!("8")), "{sys}");
+    assert_eq!((&sys["forecast"], &sys["charts"]["fnc-de"]["minzoom"]), (&json!({ "made": 2000.0, "shipped": false }), &json!("8")), "{sys}");
+    assert_eq!(s["sensors"]["apparent"]["from"], "Übungsbetrieb");
     assert_eq!(get("/forecast/wind_near.bin.gz").await, "neu");
     assert_eq!(http.get(format!("{at}/charts/fnc-de/8/135/80.png")).send().await.unwrap().status(), 200);
     assert_eq!(http.get(format!("{at}/charts/fnc-de/8/135/81.png")).send().await.unwrap().status(), 204);
@@ -176,6 +177,54 @@ async fn server_with_demo() {
     assert_eq!(send("PUT", "/api/anchor", json!({ "radius": 40 }), None).await, 200);
     let s: Value = serde_json::from_str(&get("/api/state").await).unwrap();
     assert!(s["steer"]["distance"].as_f64().unwrap() > 1.0 && s["anchorDistance"].as_f64().unwrap() < 40.0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn helper_keeps_the_key() {
+    use axum::http::{HeaderMap, Uri};
+    let dir = tempfile::tempdir().unwrap();
+    // Nachgestellter Anbieter: sagt, was bei ihm ankam
+    let echo = |uri: Uri, h: HeaderMap, body: String| async move {
+        let get = |n: &str| h.get(n).map(|v| v.to_str().unwrap().to_string());
+        (
+            axum::http::StatusCode::IM_A_TEAPOT,
+            axum::Json(json!({ "uri": uri.to_string(), "claude": get("authorization"), "gemini": get("x-goog-api-key"), "cookie": get("cookie"), "body": body })),
+        )
+    };
+    std::env::set_var("BORD_AI", serve(Router::new().fallback(echo)).await);
+    let app = App::new(dir.path().join("data"), dir.path().join("web"), "http://127.0.0.1:9".into()).unwrap();
+    let at = serve(routes(app)).await;
+    let http = bord::feeds::client();
+    let ask = async |m: &str, p: &str, body: &str| {
+        let r = http
+            .request(m.parse().unwrap(), format!("{at}/api/ai{p}"))
+            .header("content-type", "application/json")
+            .header("cookie", "a=b")
+            .header("authorization", "Bearer bord")
+            .body(body.to_string())
+            .send()
+            .await
+            .unwrap();
+        (r.status().as_u16(), r.text().await.unwrap())
+    };
+    assert_eq!(ask("POST", "/claude/v1/messages", "{}").await.0, 401);
+    assert_eq!(ask("PUT", "", r#"{"provider":"claude","model":"m","key":" geheim-1 "}"#).await.0, 200);
+    assert_eq!(ask("PUT", "", r#"{"provider":"gemini","key":"geheim-2"}"#).await.0, 200);
+    assert_eq!(ask("PUT", "", r#"{"provider":"anderer"}"#).await.0, 400);
+    let (_, shown) = ask("GET", "", "").await;
+    assert!(!shown.contains("geheim") && shown.contains(r#""has":{"claude":true,"gemini":true}"#), "{shown}");
+    let (status, seen) = ask("POST", "/claude/v1/messages?beta=true", "Frage").await;
+    let seen: Value = serde_json::from_str(&seen).unwrap();
+    assert_eq!((status, seen), (418, json!({ "uri": "/v1/messages?beta=true", "claude": "Bearer geheim-1", "gemini": null, "cookie": null, "body": "Frage" })));
+    let (_, seen) = ask("POST", "/gemini/v1beta/models/gemini-3.8-flash:generateContent", "x").await;
+    assert!(seen.contains("geheim-2") && !seen.contains("geheim-1"));
+    for bad in ["/claude/v1/files", "/gemini/v1beta/models/../x:generateContent", "/gemini/v1beta/models/a%2Fb:generateContent", "/x/v1/models"] {
+        assert_eq!(ask("POST", bad, "").await.0, 404, "{bad}");
+    }
+    use std::os::unix::fs::PermissionsExt;
+    assert_eq!(fs::metadata(dir.path().join("data/ai.json")).unwrap().permissions().mode() & 0o777, 0o600);
+    assert_eq!(ask("PUT", "", r#"{"provider":"claude","key":""}"#).await.0, 200);
+    assert_eq!(ask("GET", "/claude/v1/models", "").await.0, 401);
 }
 
 #[tokio::test(flavor = "multi_thread")]

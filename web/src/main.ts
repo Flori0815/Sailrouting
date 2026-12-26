@@ -2,17 +2,23 @@ import "./style.css";
 import { Client } from "./client.ts";
 import { $, attempt, toast } from "./dom.ts";
 import { Glyphs } from "./glyphs.ts";
+import { startAsk } from "./ask.ts";
+import { startBrief } from "./brief.ts";
+import { startFreshness } from "./freshness.ts";
+import { startHelper } from "./helper.ts";
 import { startLive } from "./live.ts";
+import type { System } from "./origins.ts";
 import { startLog } from "./log.ts";
 import { ONLINE, Sheet, type ChartSource } from "./map.ts";
 import { adopt, lastPoints, startPlanner } from "./planner.ts";
-import { startBoardSetup, startHomeSetup, type System } from "./setup.ts";
+import { startBoardSetup, startHomeSetup } from "./setup.ts";
 import { access, api, BoardStore, GithubStore, LocalStore, type Store } from "./sync.ts";
 
-type View = "drive" | "plan" | "log" | "setup";
+type View = "plan" | "brief" | "drive" | "log" | "setup";
+const TITLES: Record<View, string> = { plan: "Planen", brief: "Überblick", drive: "Fahrt", log: "Logbuch", setup: "Boot" };
 
 // Dieselbe Seite läuft auf der Homepage und an Bord. An Bord antwortet der Server
-const system = await api<System>("system").then((s) => (s && typeof s === "object" && "status" in s ? s : null), () => null);
+let system = await api<System>("system").then((s) => (s && typeof s === "object" && "status" in s ? s : null), () => null);
 const board = system !== null;
 document.body.classList.toggle("board", board);
 
@@ -37,14 +43,16 @@ function charts(s: System | null) {
   return Object.keys(s?.charts ?? {}).join();
 }
 let known = charts(system);
-if (board) {
+if (system) {
+  const { version } = system;
   // Ist eine Karte fertig geladen, erscheint sie ohne Neustart. Nach einem Update lädt die Seite neu
   setInterval(async () => {
     const s = await api<System>("system").catch(() => null);
     if (!s) return;
-    if (s.version !== system.version) return location.reload();
+    system = s;
+    if (s.version !== version) return location.reload();
     if (Object.keys(s.charts).join() !== known) known = charts(s);
-  }, 30_000);
+  }, 10_000);
 }
 
 const client = new Client();
@@ -54,7 +62,13 @@ const planner = startPlanner({
   client,
   glyphs,
   store: () => store,
-  active: () => view === "plan",
+  active: () => view === "plan" || view === "brief",
+  editing: () => view === "plan",
+  changed: () => {
+    brief?.draw();
+    freshness?.bar();
+  },
+  onward: () => go("brief"),
   here: () => live?.here() ?? null,
   drive: board
     ? async (name, list) => {
@@ -63,26 +77,71 @@ const planner = startPlanner({
       }
     : null,
 });
-const live = board ? startLive({ sheet, client, settings: planner.settings, active: () => view === "drive" }) : null;
+const live = board ? startLive({ sheet, client, settings: planner.settings, active: () => view === "drive", explain: (id) => freshness?.show(id) }) : null;
+
+// Stand der Tiefen und des Abgleichs für „Woher kommt das?“
+let depths: string | null = null;
+void fetch("data/chart.json").then((r) => r.json()).then((c) => (depths = c.date ?? null), () => {});
+const synced = { good: null as number | null, error: null as string | null };
+const check = () =>
+  adopt(store)
+    .then(() => (store instanceof GithubStore ? store.check() : undefined))
+    .then(
+      () => Object.assign(synced, { good: Date.now() / 1000, error: null }),
+      (e: Error) => {
+        synced.error = e.message;
+        throw e;
+      },
+    )
+    .finally(() => freshness?.bar());
+const freshness: ReturnType<typeof startFreshness> | null = startFreshness(() => {
+  const t = planner.trip();
+  const s = system?.status.logbook;
+  return {
+    now: Date.now() / 1000,
+    system,
+    sensors: live?.sensors() ?? null,
+    forecast: t.forecast,
+    invented: t.invented,
+    depths,
+    sync: board ? { on: !!system?.synced, good: s?.good ?? null, error: s?.error ?? null } : { on: access() !== null, ...synced },
+  };
+});
+const helper = startHelper(board);
+const ask = startAsk({ ...planner.bench, now: () => Date.now() / 1000 }, helper, (p) => planner.take(p.points, p.departure));
+const brief: ReturnType<typeof startBrief> | null = startBrief({
+  trip: planner.trip,
+  origins: () => freshness!.list(),
+  explain: (id) => freshness!.show(id),
+  setTime: planner.setTime,
+  edit: () => go("plan"),
+  ride: board ? () => void planner.ride() : null,
+  download: planner.download,
+  note: (text) => (store.hasLog ? void attempt(store.add({ type: "ereignis", text }), "Eingetragen") : toast("Erst unter „Boot“ mit dem Logbuch verbinden")),
+});
+const extras = { helper: () => helper.form(() => void ask.refresh()), origins: () => freshness!.list() };
 const log = startLog(() => store, sheet, () => view === "log");
 const setup = board
-  ? startBoardSetup(() => view === "setup")
+  ? startBoardSetup(() => view === "setup", extras)
   : startHomeSetup(() => {
       store = shelf();
-      void attempt(adopt(store)).then(() => planner.refresh());
-    });
-void attempt(adopt(store)).then(() => planner.refresh());
+      void attempt(check()).then(() => planner.refresh());
+    }, extras);
+void attempt(check()).then(() => planner.refresh());
 
 function go(next: View) {
   const before = view;
   view = next;
   document.body.dataset.view = next;
   document.querySelectorAll<HTMLButtonElement>("#rail [data-go]").forEach((b) => (b.ariaCurrent = b.dataset.go === next ? "page" : "false"));
+  $("title").textContent = TITLES[next];
+  $("panel").scrollTop = 0;
   sheet.map.resize();
   if (before === "log" && next !== "log") sheet.set("past", []);
-  planner.toggle(next === "plan");
+  planner.toggle(next === "plan" || next === "brief", next === "plan");
+  brief?.toggle(next === "brief");
   live?.toggle(next === "drive");
-  if (next === "plan" && before !== "plan") {
+  if ((next === "plan" || next === "brief") && before !== next) {
     planner.overview();
     void planner.refresh();
   }
@@ -102,4 +161,4 @@ function night(on: boolean) {
 $("night").onclick = () => night(document.documentElement.dataset.theme !== "night");
 night(localStorage.getItem(NIGHT) === "1");
 go(board ? "drive" : "plan");
-if (board && system.version === "Entwicklung") toast("Entwicklungsfassung");
+if (system?.version === "Entwicklung") toast("Entwicklungsfassung");

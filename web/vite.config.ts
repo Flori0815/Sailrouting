@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { defineConfig, type Connect } from "vite";
 
 const DATA = ["polar.json", "chart.json", "chart.bin.gz"];
+const LICENSES = [["MapLibre GL JS", "maplibre-gl/LICENSE.txt"], ["suncalc", "suncalc/LICENSE"], ["Anthropic SDK", "@anthropic-ai/sdk/LICENSE"]];
 const here = (p: string) => resolve(import.meta.dirname, p);
 
 // data/ gehört auch zu den Rust-Prüfungen und liegt darum nicht in public/
@@ -30,7 +31,7 @@ export default defineConfig({
       apply: "build",
       generateBundle() {
         const own = here("../THIRD_PARTY.md");
-        const text = (existsSync(own) ? readFileSync(own, "utf8") : "") + "\n# MapLibre GL JS\n\n" + readFileSync(here("node_modules/maplibre-gl/LICENSE.txt"), "utf8");
+        const text = (existsSync(own) ? readFileSync(own, "utf8") : "") + LICENSES.map(([name, file]) => `\n# ${name}\n\n${readFileSync(here(`node_modules/${file}`), "utf8")}`).join("");
         this.emitFile({ type: "asset", fileName: "lizenzen.txt", source: text });
       },
     },
