@@ -11,7 +11,7 @@ fn like_javascript() {
         let (w, s) = (vector(tws, twd), vector(drift, set));
         let (tws, twd) = polar([w[0] + s[0], w[1] + s[1]]);
         let along = drift * ((from + 180.0 - set).to_radians()).cos();
-        let limits = Limits { wave_drag, ..Default::default() };
+        let limits = Limits { wave_drag, close: 0.0, ..Default::default() };
         let r = p.slice(&limits, tws, twd, Sea { hs, tp: period_in_water(tp, along), from }).best(track);
         assert!((r.speed - c.9).abs() < 2e-3 && (r.leeway - c.11).abs() < 2e-3, "{track} {tws} {twd} {r:?}, soll {} {} {}", c.9, c.10, c.12);
         if tws <= 35.0 && r.speed > 0.0 {

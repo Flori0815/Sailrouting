@@ -1,5 +1,9 @@
 //! Schnittstelle zum Browser: Daten hineingeben, Anfrage und Antwort als JSON.
-use crate::{chart, forecast, polar::Polar, route};
+use crate::{
+    chart, forecast,
+    polar::{Limits, Polar},
+    route,
+};
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
@@ -41,7 +45,8 @@ impl Router {
     /// Schnellstes Segel bei diesem Wind: Fahrt, Krängung und Segel als JSON.
     /// Wind- und Wellenrichtung vom Bug aus
     pub fn target(&self, tws: f64, twa: f64, hs: f64, tp: f64, waves: f64, limits: &str) -> Result<String, String> {
-        let limits = parse(limits)?;
+        // Hier zählt die Höhe, die das Boot wirklich läuft
+        let limits = Limits { close: 0.0, ..parse(limits)? };
         let sea = crate::polar::Sea { hs, tp, from: waves };
         let polar = &self.inner.polar;
         let p = polar.slice(&limits, tws, twa, sea).best(0.0);

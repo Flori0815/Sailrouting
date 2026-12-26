@@ -190,3 +190,15 @@ fn finds_a_gap() {
         assert!(plan.motor_hours < 0.5);
     }
 }
+
+/// Kurze Schläge als gerade Linie gegenan sind nur ein Notbehelf, auch bei Wind über der Wohlfühlgrenze
+#[test]
+fn beats_in_strong_wind() {
+    for tws in [12.0, 20.0, 24.0] {
+        let mut r = router(&[(tws, 0.0)], (0.0, 0.0), |_, _| false);
+        let p = go(&mut r, &[pos(0.0, -8.0), pos(0.0, 8.0)], Settings { max_wind: 18.0, ..sail_only() });
+        let short = p.samples.iter().filter(|s| s.short).count();
+        assert!(short * 20 <= p.samples.len(), "{tws} kn: {short} von {} Stücken gerade gegenan", p.samples.len());
+        assert!(p.tacks >= 1 && p.distance > 16.0 / 42f64.to_radians().cos() - 0.3, "{tws} kn: {} Wenden, {:.1} sm", p.tacks, p.distance);
+    }
+}

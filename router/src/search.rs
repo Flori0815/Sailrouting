@@ -62,6 +62,8 @@ impl Default for Settings {
 
 /// Zeit unter ungewollten Bedingungen zählt für die Suche mehrfach
 const UNCOMFORTABLE: f64 = 3.0;
+/// Kurze Schläge nur, wo nichts anderes geht
+const SHORT: f64 = 3.0;
 /// Dicht am Flach
 const CLOSE: f64 = 1.3;
 /// Ohne Tiefenangaben lieber dort fahren, wo es Karten gibt, wenn es kaum länger dauert
@@ -142,7 +144,11 @@ impl<'a> World<'a> {
             }
             _ => 0.0,
         };
-        let mut factor = if s.short || s.performance.over || l.tws > set.max_wind || l.sea.hs > set.max_hs { UNCOMFORTABLE } else { 1.0 };
+        let mut factor = if s.performance.over || l.tws > set.max_wind || l.sea.hs > set.max_hs { UNCOMFORTABLE } else { 1.0 };
+        if s.short {
+            // Eigener Zuschlag: Sonst wären sie bei viel Wind umsonst und schlügen das echte Kreuzen
+            factor *= SHORT;
+        }
         if flags & NEAR != 0 {
             factor *= CLOSE;
         }
@@ -389,8 +395,7 @@ fn attempt(w: &World, start: Pos, goal: Pos, departure: f64, dist: &Distances, c
         let free = w.area.clearance(pos) > 1.1 * size;
         for track in (0..36).map(|i| 10.0 * i as f64).chain(l.angles()) {
             let s = l.through_water(track, trim);
-            // Die Polare endet bei 30°; genau dort bliebe der Schlag beim Nachrechnen stehen
-            if s.sog < 0.3 || s.performance.speed < 0.3 || (s.trim.sail != MOTOR && s.twa.abs() < 32.0) {
+            if s.sog < 0.3 || s.performance.speed < 0.3 || (s.trim.sail != MOTOR && !l.slice.holds(s.twa)) {
                 continue;
             }
             let to = pos.offset(vector(size, s.cog));
