@@ -55,6 +55,7 @@ pub struct Sample {
     pub aws: f64,
     pub awa: f64,
     pub heel: f64,
+    pub gust_heel: f64,
     pub heading: f64,
     pub stw: f64,
     pub sog: f64,
@@ -221,6 +222,7 @@ impl Router {
                     aws,
                     awa: crate::geo::wrap(awa),
                     heel: v.heel,
+                    gust_heel: v.gust_heel,
                     heading: (s.track + s.twa.signum() * v.leeway).rem_euclid(360.0),
                     stw: v.speed,
                     sog: s.sog,
@@ -395,14 +397,14 @@ fn summarise(plan: &mut Plan) {
         (share(&|s| s.flags & NEAR != 0), "näher als 0,1 sm an Land oder Flach"),
         (share(&|s| s.flags & SHALLOW != 0), "über Flächen mit weniger als 1 m unter dem Kiel bei Kartennull: Wasserstand prüfen"),
         (share(&|s| s.short), "mit kurzen Schlägen gegenan; auf der Karte als gerade Linie, die Wenden sind nicht eingerechnet"),
-        (share(&|s| s.over), "über der Grenze der Krängung, kein Segel hält sie ein"),
+        (share(&|s| s.over), "mit zu viel Wind für jedes Segel: In Böen liegt das Boot über eurer Grenze"),
         (share(&|s| s.tide_repeated), "nach dem Ende der Stromvorhersage: Tide von davor wiederholt"),
     ] {
         if hours > 0.05 {
             notes.push(format!("{} h {text}", format!("{hours:.1}").replace('.', ",")));
         }
     }
-    (plan.max_wind, plan.max_gust, plan.max_hs, plan.max_heel) = (max(&|s| s.wind), max(&|s| s.gust), max(&|s| s.hs), max(&|s| s.heel));
+    (plan.max_wind, plan.max_gust, plan.max_hs, plan.max_heel) = (max(&|s| s.wind), max(&|s| s.gust), max(&|s| s.hs), max(&|s| s.gust_heel));
     (plan.motor_hours, plan.upwind) = (motor, upwind);
     plan.notes.extend(notes);
 }

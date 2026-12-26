@@ -72,7 +72,7 @@ export function startBrief(host: Host) {
       ["Böen bis", `${number(p.maxGust)} kn`, at(most((s) => s.gust).time)],
       ["Wellen bis", `${number(p.maxHs, 1)} m`, `${at(wave.time)}, alle ${number(wave.tp, 1)} s`],
       ["Strom bis", drift.drift < 0.05 ? "keiner" : `${number(drift.drift, 1)} kn`, drift.drift < 0.05 ? "" : `${at(drift.time)} nach ${bearing(drift.set)}`],
-      ["Lage bis", `${number(p.maxHeel)}°`, `eure Grenze ${number(t.settings.limits.heel)}°`],
+      ["Lage in Böen bis", `${number(p.maxHeel)}°`, `eure Grenze ${number(t.settings.limits.heel)}°`],
       ["Am Wind", `${number(100 * p.upwind)} %`, p.tacks ? `${p.tacks} ${p.tacks === 1 ? "Wende" : "Wenden"}` : "ohne Wende"],
       ["Motor", p.motorHours > 0.02 ? duration(p.motorHours * 3600) : "keiner", ""],
     ];

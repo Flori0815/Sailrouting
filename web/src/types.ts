@@ -35,6 +35,7 @@ export interface Sample {
   aws: number;
   awa: number;
   heel: number;
+  gustHeel: number;
   heading: number;
   stw: number;
   sog: number;
@@ -93,6 +94,8 @@ export interface ForecastIndex {
 /** Wahrer Wind und Wellen vom Bug aus */
 export interface TargetWind {
   tws: number;
+  /** Stärkste Böe, kn */
+  gust: number;
   twa: number;
   hs: number;
   tp: number;

@@ -43,13 +43,14 @@ impl Router {
     }
 
     /// Schnellstes Segel bei diesem Wind: Fahrt, Krängung und Segel als JSON.
-    /// Wind- und Wellenrichtung vom Bug aus
-    pub fn target(&self, tws: f64, twa: f64, hs: f64, tp: f64, waves: f64, limits: &str) -> Result<String, String> {
+    /// Wind- und Wellenrichtung vom Bug aus, `gust`: stärkste Böe in kn
+    #[allow(clippy::too_many_arguments)]
+    pub fn target(&self, tws: f64, gust: f64, twa: f64, hs: f64, tp: f64, waves: f64, limits: &str) -> Result<String, String> {
         // Hier zählt die Höhe, die das Boot wirklich läuft
         let limits = Limits { close: 0.0, ..parse(limits)? };
         let sea = crate::polar::Sea { hs, tp, from: waves };
         let polar = &self.inner.polar;
-        let p = polar.slice(&limits, tws, twa, sea).best(0.0);
+        let p = polar.slice(&limits, tws, twa, sea).in_gust(gust.max(tws), twa).best(0.0);
         let sail = if p.speed > 0.0 { polar.sail(p.sail).0 } else { "" };
         Ok(serde_json::json!({ "speed": p.speed, "heel": p.heel, "sail": sail }).to_string())
     }

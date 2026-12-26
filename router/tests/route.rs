@@ -60,7 +60,7 @@ fn exact(tws: f64, twd: f64, current: Vector, d: Vector) -> f64 {
         polar([w[0] + current[0], w[1] + current[1]])
     };
     let sea = Sea { hs: 0.0, tp: 4.0, from: 0.0 };
-    let slice = p.slice(&limits, air_speed, from, sea);
+    let slice = p.slice(&limits, air_speed, from, sea).in_gust(air_speed, from);
     let v: Vec<Vector> = (0..720).map(|i| 0.5 * i as f64).map(|t| vector(slice.best(t).speed, t)).collect();
     // d = T·(c + a·v1 + (1-a)·v2): kleinstes T über alle Paare
     let mut best = f64::INFINITY;

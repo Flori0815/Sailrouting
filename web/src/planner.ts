@@ -200,7 +200,7 @@ function departTo(t: number) {
 type Field = [string, string, (s: Settings) => number, (s: Settings, v: number) => void, number, number, number];
 const FIELDS: Field[] = [
   ["Mindesttiefe, m", "Kartentiefe ohne Tide; Tiefgang 1,54 m. Karten kennen meist nur die Stufen 2, 5 und 10 m", (s) => s.depth, (s, v) => (s.depth = v), 1.5, 10, 0.5],
-  ["Höchste Lage, Grad", "Darüber wird gerefft", (s) => s.limits.heel, (s, v) => (s.limits.heel = v), 10, 35, 1],
+  ["Höchste Lage, Grad", "Auch in Böen; darüber wird gerefft", (s) => s.limits.heel, (s, v) => (s.limits.heel = v), 10, 35, 1],
   ["Höchste Höhe am Wind, Grad", "Zum wahren Wind. Zwei Dehler-37-Messbriefe: 39 bis 45°", (s) => s.limits.close, (s, v) => (s.limits.close = v), 30, 60, 1],
   ["Wind meiden ab, kn", "Umwege ja, Sperre nein", (s) => s.maxWind, (s, v) => (s.maxWind = v), 10, 45, 1],
   ["Wellen meiden ab, m", "", (s) => s.maxHs, (s, v) => (s.maxHs = v), 0.5, 6, 0.1],
@@ -513,7 +513,7 @@ function setTime(t: number, pan = false) {
     ["Steuerkurs", bearing(s.heading)],
     ["Zum Bug", `${number(Math.abs(s.twa))}° ${s.twa < 0 ? "Bb" : "Stb"}`],
     ["Scheinbar", `${number(Math.abs(s.awa))}° ${number(s.aws)} kn`],
-    ["Lage", `${number(s.heel)}°`],
+    ["Lage", `${number(s.heel)}°, in Böen ${number(s.gustHeel)}°`],
     ["Strom nach", s.drift < 0.05 ? "keiner" : `${bearing(s.set)} ${number(s.drift, 1)} kn`],
     ["Wellen", `${number(s.hs, 1)} m, ${number(s.tp, 1)} s`],
   ]);
