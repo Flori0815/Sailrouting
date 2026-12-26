@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="de">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Schlüssel für GitHub</title>
+  <style>
+    body { font: 17px/1.5 system-ui, sans-serif; max-width: 560px; margin: 0 auto; padding: 20px 16px; color: #16222e; background: #fff; }
+    h1 { font-size: 22px; }
+    li { margin: 18px 0; }
+    textarea { box-sizing: border-box; width: 100%; font: 14px/1.4 monospace; padding: 10px; }
+    button, a.go { display: inline-block; box-sizing: border-box; min-height: 48px; padding: 11px 20px; border: 0; border-radius: 6px; background: #1a57ad; color: #fff; font: inherit; font-weight: 600; text-decoration: none; }
+  </style>
+  <h1>Plotter mit GitHub verbinden</h1>
+  <ol>
+    <li>
+      Schlüssel kopieren
+      <textarea id="key" readonly rows="4" aria-label="Schlüssel">{key}</textarea>
+      <button type="button" id="copy">Kopieren</button>
+    </li>
+    <li>{go}</li>
+    <li>Titel „Plotter“, den Schlüssel einfügen, <b>„Allow write access“ ankreuzen</b> und „Add key“ antippen.</li>
+  </ol>
+  <p>Der Schlüssel ist der öffentliche Teil und darf gesehen werden. Der geheime bleibt auf dem Pi.</p>
+  <script>
+    // Ohne https gibt es navigator.clipboard nicht
+    document.getElementById("copy").onclick = (e) => {
+      const key = document.getElementById("key");
+      key.focus();
+      key.setSelectionRange(0, key.value.length);
+      e.target.textContent = document.execCommand("copy") ? "Kopiert" : "Markiert, bitte selbst kopieren";
+    };
+  </script>
+</html>

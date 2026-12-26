@@ -162,6 +162,10 @@ async fn server_with_demo() {
     assert_eq!(http.get(format!("{at}/charts/fnc-de/8/135/80.png")).send().await.unwrap().status(), 200);
     assert_eq!(http.get(format!("{at}/charts/fnc-de/8/135/81.png")).send().await.unwrap().status(), 204);
     assert!(get("/").await.contains("Plotter"));
+    // Seite fürs Handy: ohne Repo eine Anleitung, mit Repo der Link
+    let key = get("/api/key").await;
+    let page = get("/schluessel").await;
+    assert!(key.starts_with("ssh-ed25519 ") && page.contains(&key) && page.contains("Deploy keys"), "{page}");
 
     let send = async |m: &str, p: &str, body: Value, origin: Option<&str>| {
         let mut r = http.request(m.parse().unwrap(), format!("{at}{p}")).header("content-type", "application/json").body(body.to_string());

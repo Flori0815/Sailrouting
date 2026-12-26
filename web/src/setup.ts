@@ -116,7 +116,19 @@ export function startBoardSetup(active: () => boolean, extras: BoardExtras) {
       search.textContent = "Bordnetz absuchen";
     });
     const repo = make("input", { type: "text", value: c.logbook, placeholder: "git@github.com:Name/Repo.git", ariaLabel: "Repo für das Logbuch" });
-    const key = make("textarea", { readOnly: true, rows: 3, hidden: true, ariaLabel: "Schlüssel" });
+    const key = make("div", { id: "key" });
+    const showKey = async () => {
+      const [{ default: qrcode }, s] = await Promise.all([import("qrcode-generator"), api<System>("system")]);
+      // Am Pi selbst heißt die Seite „localhost“, damit fängt ein Handy nichts an
+      const url = `http://${s.address ?? location.hostname}${location.port && `:${location.port}`}/schluessel`;
+      const qr = qrcode(0, "M");
+      qr.addData(url);
+      qr.make();
+      key.replaceChildren(
+        make("img", { src: qr.createDataURL(6, 24), alt: "QR-Code zur Seite mit dem Schlüssel" }),
+        make("p", {}, "Mit der Handykamera scannen, das Handy muss im selben WLAN sein. Oder am Laptop öffnen: ", make("a", { href: url, target: "_blank", textContent: url })),
+      );
+    };
     // Nach dem Speichern bleibt offen, was offen war
     const open = [...box.querySelectorAll("details[open] > summary")].map((e) => e.textContent);
     box.replaceChildren(
@@ -163,9 +175,9 @@ export function startBoardSetup(active: () => boolean, extras: BoardExtras) {
       part("Logbuch und Abgleich",
       field("Von selbst eintragen", "Ablegen, Ankommen und jede Stunde unterwegs", check(c.autoLog, (v) => (c.autoLog = v))),
       make("div", { className: "row" }, repo, button("Speichern", () => ((c.logbook = repo.value.trim()), save()))),
-      button("Schlüssel für GitHub zeigen", () => void attempt(api<string>("key").then((k) => ((key.value = k), (key.hidden = false), key.select())))),
+      button("Schlüssel aufs Handy", () => void attempt(showKey())),
       key,
-      make("p", { className: "hint", textContent: "Den Schlüssel im Repo unter Settings, Deploy keys eintragen und „Allow write access“ ankreuzen." }),
+      make("p", { className: "hint", textContent: "Erst die Adresse des privaten Repos speichern, dann den Schlüssel bei GitHub eintragen. Er gibt dem Plotter Zugang zu diesem einen Repo." }),
       ),
       part("Programm und Updates", program),
       part("Verbindungen im Einzelnen", state),

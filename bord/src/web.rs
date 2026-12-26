@@ -13,7 +13,7 @@ use axum::extract::ws::{Message, WebSocket};
 use axum::extract::{Path as Url, Query, Request, State as With, WebSocketUpgrade};
 use axum::http::{header, HeaderMap, Method, StatusCode};
 use axum::middleware::{self, Next};
-use axum::response::{IntoResponse, Response};
+use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
@@ -525,6 +525,7 @@ pub fn routes(app: Arc<App>) -> Router {
         .route("/api/recordings", get(recordings))
         .route("/api/recordings/{name}", get(recording))
         .route("/api/key", get(public_key))
+        .route("/schluessel", get(key_page))
         .route("/api/route", put(set_route).delete(|With(a): Shared| async move { a.mark(|s| s.marks.route = None) }))
         .route("/api/route/next", post(next_point))
         .route("/api/mob", post(mob).delete(|With(a): Shared| async move { a.mark(|s| s.marks.mob = None) }))
@@ -567,7 +568,7 @@ async fn system(With(app): Shared) -> Json<Value> {
     let charts: BTreeMap<String, Value> = lock(&app.tiles).iter().map(|(n, t)| (n.clone(), t.info().map_or(Value::Null, Value::Object))).collect();
     let (dir, shipped) = forecast_folder(&app);
     Json(
-        json!({ "version": app.program.version, "clock": app.clock(), "status": *lock(&app.status), "charts": charts, "forecast": { "made": made(&dir), "shipped": shipped }, "synced": !app.config().logbook.is_empty(), "share": { "port": app.config().share, "clients": app.share.clients(), "error": app.share.error() } }),
+        json!({ "version": app.program.version, "clock": app.clock(), "status": *lock(&app.status), "charts": charts, "forecast": { "made": made(&dir), "shipped": shipped }, "synced": !app.config().logbook.is_empty(), "address": own_address(), "share": { "port": app.config().share, "clients": app.share.clients(), "error": app.share.error() } }),
     )
 }
 
@@ -594,6 +595,27 @@ async fn set_config(With(app): Shared, Json(c): Json<Config>) -> Answer<()> {
 async fn public_key(With(app): Shared) -> Answer<String> {
     let book = app.logbook.clone();
     Ok(tokio::task::spawn_blocking(move || book.public_key()).await??)
+}
+
+/// Fürs Handy: Schlüssel kopieren und bei GitHub eintragen
+async fn key_page(app: Shared) -> Answer<Html<String>> {
+    // `Config::check` lässt nur harmlose Zeichen durch
+    let repo = app.0.config().logbook;
+    let go = match repo.strip_prefix("git@github.com:") {
+        Some(r) => format!(
+            "<a class=\"go\" href=\"https://github.com/{}/settings/keys/new\" target=\"_blank\" rel=\"noopener\">Bei GitHub eintragen</a>",
+            r.trim_end_matches(".git")
+        ),
+        None => "Bei GitHub das private Repo öffnen, dann „Settings“, „Deploy keys“, „Add deploy key“".into(),
+    };
+    Ok(Html(include_str!("schluessel.html").replace("{key}", &public_key(app).await?).replace("{go}", &go)))
+}
+
+/// Adresse des Pi im Bordnetz. `connect` schickt bei UDP nichts ab, es wählt nur den Weg
+fn own_address() -> Option<std::net::IpAddr> {
+    let s = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    s.connect("192.0.2.1:9").ok()?;
+    s.local_addr().ok().map(|a| a.ip()).filter(|ip| !ip.is_unspecified())
 }
 
 async fn set_route(With(app): Shared, Json(mut r): Json<Active>) -> Answer<()> {
