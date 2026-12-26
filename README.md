@@ -12,12 +12,15 @@ Wetterrouting nur für die Obrigado (Dehler 37 CR). Sucht die schnellste Route a
 | Wind, Böen | DWD ICON-D2 (2 km), danach ICON-EU (7 km) | 48 h, 5 Tage |
 | Wellen | DWD CWAM (900 m), außerhalb EWAM (5 km), danach GWAM (25 km) | 78 h, 5 Tage |
 | Strom | BSH, Oberflächenströmung (900 m, außerhalb 5 km) | 3 Tage, danach die Tide von zwei Tagen davor |
+| Seewetterbericht, Warnungen | DWD Seewetterdienst, im Wortlaut | 1 bis 5 Tage |
 | Karte, Tiefen, Sperrgebiete | freenauticalchart.net aus Daten des BSH | deutsche Gewässer |
 | Fahrt je Segel | [SailSim](https://github.com/Flori0815/SailSim) | 3 bis 35 kn, Wellen bis 4 m |
 
 `tools/forecast.py` holt die GRIB-Dateien und macht daraus rund 8 MB kleine Raster. Das läuft alle 3 Stunden als GitHub-Aktion (`pages.yml`), denn DWD und BSH lassen den Browser nicht direkt an ihre Dateien. Im Repo landet davon nichts.
 
 `tools/chart.py` rechnet die Tiefenkarte (`data/chart.bin.gz`, Zellen von rund 90 m). Nur bei neuen Karten von Hand starten.
+
+Jede Angabe nennt in der Oberfläche Urheber, Weg und Alter (`web/src/origins.ts`). Bedienung und Planungshilfe mit Claude oder Gemini: [docs/plotter.md](docs/plotter.md#bedienen).
 
 ## Wie gesucht wird
 
@@ -31,7 +34,7 @@ Für jeden Schritt zählt der Wind über dem Wasser, also mit Strom, und die Wel
 
 „Wann ablegen?“ rechnet alle 30 min eine Abfahrt, auf bis zu vier Kernen, solange Wind, Wellen und Strom bis zur Ankunft vorliegen. Meist endet das mit dem Strom nach knapp 3 Tagen.
 
-„Experten: Wetter erfinden“ ersetzt Wind und Wellen durch gleichmäßigen Wind, eine Front oder ein Tief (`web/src/weather.ts`). Die Formen sind frei gewählt, nur zum Ausprobieren. Solche Routen lassen sich nicht an den Plotter geben, und nach dem Neuladen gilt wieder die Vorhersage.
+„Wetter erfinden, zum Üben“ ersetzt Wind und Wellen durch gleichmäßigen Wind, eine Front oder ein Tief (`web/src/weather.ts`). Die Formen sind frei gewählt, nur zum Ausprobieren. Solche Routen lassen sich nicht an den Plotter geben, und nach dem Neuladen gilt wieder die Vorhersage.
 
 `router/tests/` vergleicht mit bekannten Lösungen: gleichmäßiger Wind mit und ohne Strom (höchstens 2 % neben der exakten Zeit), kürzester Weg um eine Mauer, Kreuz in einer Rinne, Winddreher, eine Lücke von 0,1 sm, später ablegen heißt nie früher ankommen. Die Polare muss dasselbe liefern wie `polar.js` aus SailSim.
 
@@ -45,6 +48,9 @@ Für jeden Schritt zählt der Wind über dem Wasser, also mit Strom, und die Wel
 - Schutzgebiete mit Befahrensregeln meldet er oder meidet sie auf Wunsch; Schutzzeiten kennt er nicht. Verkehrstrennungsgebiete, Betonnung und militärische Übungen fehlen.
 - Der Nord-Ostsee-Kanal ist kein Segelrevier: bis Brunsbüttel und ab Kiel getrennt planen.
 - Am Wind gegen Wellen ist die Polare unsicher, siehe SailSim. Der Regler „Bremswirkung der Wellen“ steht dafür bereit.
+
+- Das Urteil „Innerhalb eurer Grenzen“ vergleicht nur mit den eingestellten Grenzen. Es sagt nicht, dass die Fahrt sicher ist.
+- Die Gebiete des Seewetterberichts sind grob nach der Position gewählt. Der ganze Text steht darunter.
 
 ## Bauen
 

@@ -144,6 +144,23 @@ pub struct Alarm {
     pub quiet: bool,
 }
 
+/// Woher ein Messwert zuletzt kam und wie lange das her ist, s. Bleibt stehen, wenn der Wert veraltet
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Sensor {
+    pub from: String,
+    pub age: f64,
+}
+
+/// Welcher Messwert für welche Anzeige steht
+const SENSORS: [(&str, &[Key]); 6] = [
+    ("position", &[Key::Lat]),
+    ("speed", &[Key::Sog]),
+    ("water", &[Key::Stw]),
+    ("depth", &[Key::Depth]),
+    ("apparent", &[Key::Awa]),
+    ("heading", &[Key::Heading, Key::Compass]),
+];
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
@@ -157,6 +174,7 @@ pub struct Snapshot {
     pub mob: Option<Mob>,
     pub ships: Vec<Ship>,
     pub alarms: Vec<Alarm>,
+    pub sensors: BTreeMap<&'static str, Sensor>,
 }
 
 struct Target {
@@ -168,7 +186,12 @@ struct Target {
 
 #[derive(Default)]
 pub struct State {
-    values: HashMap<Key, (f64, f64)>,
+    /// Wert, Zeit, Nummer der Quelle
+    values: HashMap<Key, (f64, f64, usize)>,
+    sources: Vec<String>,
+    source: usize,
+    /// Letzte AIS-Meldung
+    heard: Option<(f64, usize)>,
     targets: BTreeMap<u32, Target>,
     own: Option<u32>,
     pub limits: Limits,
@@ -185,6 +208,23 @@ impl State {
         Self { limits, marks, ..Default::default() }
     }
 
+    /// Meldung aus einer benannten Quelle
+    pub fn hear(&mut self, source: &str, m: Message, now: f64) {
+        self.source = self.sources.iter().position(|s| s == source).unwrap_or_else(|| {
+            self.sources.push(source.into());
+            self.sources.len() - 1
+        });
+        self.apply(m, now);
+    }
+
+    fn sensors(&self, now: f64) -> BTreeMap<&'static str, Sensor> {
+        let make = |time: f64, source: usize| Sensor { from: self.sources.get(source).cloned().unwrap_or_default(), age: ((now - time) * 10.0).round() / 10.0 };
+        let last = |keys: &[Key]| keys.iter().filter_map(|k| self.values.get(k)).max_by(|a, b| a.1.total_cmp(&b.1)).map(|v| make(v.1, v.2));
+        let mut all: BTreeMap<_, _> = SENSORS.iter().filter_map(|(name, keys)| Some((*name, last(keys)?))).collect();
+        all.extend(self.heard.map(|(t, s)| ("ais", make(t, s))));
+        all
+    }
+
     pub fn apply(&mut self, m: Message, now: f64) {
         match m {
             Message::Values(v) => self.put(v, now),
@@ -199,7 +239,7 @@ impl State {
     fn put(&mut self, list: Vec<(Key, f64)>, now: f64) {
         for (k, v) in list {
             self.had_fix |= k == Key::Lat;
-            self.values.insert(k, (v, now));
+            self.values.insert(k, (v, now, self.source));
         }
     }
 
@@ -207,6 +247,7 @@ impl State {
         if r.own {
             self.own = Some(r.mmsi);
         }
+        self.heard = Some((now, self.source));
         if self.own == Some(r.mmsi) {
             self.targets.remove(&r.mmsi);
             return;
@@ -396,6 +437,7 @@ impl State {
             values: v,
             ships,
             alarms,
+            sensors: self.sensors(now),
         }
     }
 }

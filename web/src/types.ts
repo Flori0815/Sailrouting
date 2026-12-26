@@ -81,8 +81,11 @@ export interface Grid {
   scale: number[];
   delta: boolean;
 }
+/** Texte des Seewetterdienstes; `issued` in s seit 1970 */
+export type Reports = Partial<Record<"warning" | "coast" | "sea" | "medium", { issued: number; text: string }>>;
 export interface ForecastIndex {
   made: number;
+  reports?: Reports;
   failed: string[];
   grids: Record<string, Grid>;
 }

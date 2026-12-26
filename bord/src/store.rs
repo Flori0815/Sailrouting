@@ -67,6 +67,15 @@ pub fn write(path: &Path, data: &[u8]) -> io::Result<()> {
     fs::rename(side, path)
 }
 
+/// Wie `save`, aber nur für den Dienst selbst lesbar
+pub fn save_secret<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let side = path.with_extension("neu");
+    fs::OpenOptions::new().create(true).write(true).truncate(true).mode(0o600).open(&side)?;
+    fs::set_permissions(&side, fs::Permissions::from_mode(0o600))?;
+    save(path, value)
+}
+
 pub fn save<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
     write(path, &serde_json::to_vec_pretty(value)?)
 }

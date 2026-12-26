@@ -1,5 +1,6 @@
 //! Schnittstelle fürs Bordnetz: Lage über WebSocket, Karten, Logbuch, Einstellungen, Oberfläche.
 use crate::feeds::newest;
+use crate::helper::{self, Helper};
 use crate::logbook::{Draft, Logbook};
 use crate::nmea::Reader;
 use crate::sources::{self, Source};
@@ -66,6 +67,7 @@ pub struct App {
     live: watch::Sender<String>,
     pub want_charts: Notify,
     want_sync: Notify,
+    pub helper: Helper,
 }
 
 /// Auch nach einem Absturz einer Anfrage soll der Plotter weiterlaufen
@@ -86,6 +88,7 @@ impl App {
             track: Mutex::new(Track::open(&data.join("track.sqlite"))?),
             state: Mutex::new(State::new(config.limits.clone(), marks)),
             logbook: Logbook::new(&data),
+            helper: Helper::open(&data),
             config: Mutex::new(config),
             data,
             web,
@@ -119,7 +122,7 @@ impl App {
         let message = lock(&self.reader).entry(source.into()).or_default().read(line);
         let Some(m) = message else { return };
         let mut state = lock(&self.state);
-        state.apply(m, self.now());
+        state.hear(source, m, self.now());
         let clock = state.clock(self.now(), system_clock());
         drop(state);
         let mut status = lock(&self.status);
@@ -299,9 +302,9 @@ impl App {
     }
 }
 
-type Shared = With<Arc<App>>;
-struct Fail(StatusCode, String);
-type Answer<T> = Result<T, Fail>;
+pub type Shared = With<Arc<App>>;
+pub struct Fail(pub StatusCode, pub String);
+pub type Answer<T> = Result<T, Fail>;
 
 impl<E: std::fmt::Display> From<E> for Fail {
     fn from(e: E) -> Self {
@@ -348,6 +351,8 @@ pub fn routes(app: Arc<App>) -> Router {
         .route("/api/templates", get(|With(a): Shared| async move { Json(a.logbook.templates()) }))
         .route("/api/routes", get(|With(a): Shared| async move { Json(a.logbook.routes()) }))
         .route("/api/routes/{id}", put(put_route).delete(drop_route))
+        .route("/api/ai", get(helper::show).put(helper::set))
+        .route("/api/ai/{provider}/{*path}", get(helper::relay).post(helper::relay))
         .route("/charts/{name}/{z}/{x}/{y}", get(tile))
         .route("/forecast/{file}", get(forecast))
         .fallback_service(files)
@@ -376,8 +381,10 @@ async fn push(app: Arc<App>, mut socket: WebSocket) {
 
 async fn system(With(app): Shared) -> Json<Value> {
     let charts: BTreeMap<String, Value> = lock(&app.tiles).iter().map(|(n, t)| (n.clone(), t.info().map_or(Value::Null, Value::Object))).collect();
-    let made = newest(&app.data).and_then(|p| p.file_name()?.to_str()?.strip_prefix("forecast-")?.parse::<f64>().ok());
-    Json(json!({ "version": app.version, "clock": app.clock(), "status": *lock(&app.status), "charts": charts, "forecast": made }))
+    let (dir, shipped) = forecast_folder(&app);
+    Json(
+        json!({ "version": app.version, "clock": app.clock(), "status": *lock(&app.status), "charts": charts, "forecast": { "made": made(&dir), "shipped": shipped }, "synced": !app.config().logbook.is_empty() }),
+    )
 }
 
 async fn set_config(With(app): Shared, Json(c): Json<Config>) -> Answer<()> {
@@ -505,14 +512,21 @@ async fn tile(With(app): Shared, Url((name, z, x, y)): Url<(String, u32, u32, St
     })
 }
 
-/// Neueste geladene Vorhersage, sonst die mitgelieferte
+fn made(dir: &Path) -> f64 {
+    std::fs::read(dir.join("index.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()?["made"].as_f64()).unwrap_or(0.0)
+}
+
+/// Neueste geladene Vorhersage, sonst die mit dem Programm ausgelieferte (dann `true`)
+fn forecast_folder(app: &App) -> (PathBuf, bool) {
+    let shipped = app.web.join("forecast");
+    newest(&app.data).filter(|d| made(d) >= made(&shipped)).map_or((shipped, true), |d| (d, false))
+}
+
 async fn forecast(With(app): Shared, Url(file): Url<String>, _h: HeaderMap) -> Answer<Response> {
     if !file.split('.').all(crate::logbook::safe) {
         return Err(Fail(StatusCode::NOT_FOUND, "Gibt es nicht".into()));
     }
-    let shipped = app.web.join("forecast");
-    let made = |d: &Path| std::fs::read(d.join("index.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()?["made"].as_f64()).unwrap_or(0.0);
-    let dir = newest(&app.data).filter(|d| made(d) >= made(&shipped)).unwrap_or(shipped);
+    let (dir, _) = forecast_folder(&app);
     let body = tokio::fs::read(dir.join(&file)).await.map_err(|_| Fail(StatusCode::NOT_FOUND, "Gibt es nicht".into()))?;
     let kind = if file.ends_with(".json") { "application/json" } else { "application/octet-stream" };
     Ok(([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, "no-cache")], body).into_response())

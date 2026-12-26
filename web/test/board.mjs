@@ -16,7 +16,7 @@ const shots = process.argv[2];
 const data = mkdtempSync(join(tmpdir(), "bord-"));
 // Keine Karten und keine Homepage: Der Test läuft ohne Netz, wie auf See
 writeFileSync(join(data, "config.json"), JSON.stringify({ sources: [{ kind: "demo" }], charts: [], chartDays: 0 }));
-const bord = spawn(resolve(process.env.BORD ?? join(root, "../bord/target/debug/bord")), ["serve", "--data", data, "--web", join(root, "dist"), "--port", "8097", "--home", "http://127.0.0.1:9"], { stdio: "ignore" });
+const bord = spawn(resolve(process.env.BORD ?? join(root, "../bord/target/debug/bord")), ["serve", "--data", data, "--web", join(root, "dist"), "--port", "8097", "--home", "http://127.0.0.1:9"], { stdio: "ignore", env: { ...process.env, BORD_AI: "http://127.0.0.1:9" } });
 const home = await preview({ root, preview: { port: 4312, host: "127.0.0.1" }, logLevel: "error" });
 const browser = await chromium.launch();
 
@@ -40,6 +40,13 @@ async function onBoard() {
   const { page, errors } = await open("http://127.0.0.1:8097/");
   await until(page, "live", "Polare");
   assert.match(await page.textContent("#live"), /Fahrt ü. Grund\d+,\d/);
+
+  // Ein Tipp auf den Wert zeigt seine Quelle
+  assert.match(await page.textContent("#origins"), /GPS\s*Übung/);
+  // Der Finger liegt länger als eine Sekunde, solange kommen neue Werte: Der Klick muss trotzdem ankommen
+  await page.locator("#live .gauge", { hasText: "Wassertiefe" }).click({ delay: 1500 });
+  assert.match(await page.locator("#sheet details[open]").textContent(), /Tiefe.*Übungsbetrieb: ausgedachte Fahrt/);
+  await page.click("#sheet >> text=Schließen");
 
   // Törn planen und an den Plotter geben
   await view(page, "plan");
@@ -94,6 +101,14 @@ async function onBoard() {
 
   // Einrichten
   await view(page, "setup");
+  // Der Schlüssel für die Planungshilfe bleibt auf dem Pi, der Anbieter ist hier nicht erreichbar
+  await page.locator("#setup summary", { hasText: "Claude oder Gemini" }).click();
+  await page.locator("#setup input[type=password]").fill("geheim");
+  await page.click("#setup >> text=Verbinden");
+  await page.waitForFunction(() => /nicht geprüft/.test(document.getElementById("toast").textContent));
+  assert.equal((await get("ai")).has.claude, true);
+  assert.doesNotMatch(JSON.stringify(await get("ai")), /geheim/);
+  await page.locator("#setup summary", { hasText: "Alarme" }).click();
   await page.getByLabel(/Tiefe unter/).fill("20");
   await page.getByLabel(/Tiefe unter/).blur();
   await page.waitForFunction(() => /tief/i.test(document.getElementById("alarms").textContent), null, { timeout: 10_000 });
@@ -138,10 +153,10 @@ async function synced() {
   await view(page, "setup");
   await page.getByLabel("Privates Repo").fill("boot/log");
   await page.getByLabel("Zugangsschlüssel").fill("falsch");
-  await page.click("#setup >> text=Verbinden");
+  await page.locator("#setup").getByRole("button", { name: "Verbinden" }).last().click();
   await until(page, "toast", "Bad credentials");
   await page.getByLabel("Zugangsschlüssel").fill("geheim");
-  await page.click("#setup >> text=Verbinden");
+  await page.locator("#setup").getByRole("button", { name: "Verbinden" }).last().click();
   await until(page, "setup", "Verbunden mit boot/log");
 
   await view(page, "log");

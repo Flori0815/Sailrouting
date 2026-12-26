@@ -9,6 +9,7 @@ GitHub-Aktion. Quellen:
     Wind, Böen   DWD ICON-D2 (2 km, 48 h) und ICON-EU (7 km, 120 h), seit 12/2026 nur auf dem Dreiecksgitter
     Wellen       DWD CWAM (900 m, 78 h), außerhalb EWAM (5 km, 78 h), danach GWAM (25 km)
     Strom        BSH, Oberflächenströmung für Segler (900 m und 5 km, 3 Tage)
+    Texte        DWD Seewetterdienst: Seewetterbericht, Küstenbericht, Warnungen, Mittelfrist
 Lizenzen: DWD und BSH CC BY 4.0.
 
 Jedes Raster: gzip, ein Byte je Wert, Reihenfolge [Größe][Zeit][Zeile von Süd][Spalte von West].
@@ -30,6 +31,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 NWP = "https://opendata.dwd.de/weather/nwp/v1/m"
+MARINE = "https://opendata.dwd.de/weather/maritime/forecast/german"
 WAVE = "https://opendata.dwd.de/weather/maritime/wave_models"
 # Der Freigabelink ist der einzige HTTPS-Weg; steht auf der BSH-Seite „Oberflächenströmung für Segler“
 BSH = "https://filebox.bsh.de/index.php/s/Z8k9NMB3dKVpOXA/download?path=%2Fgrib2%2Ffixname&files="
@@ -240,6 +242,28 @@ def stream(folder, name):
     return save(folder, name, grid, start, hours, v, [-0.025, -0.025], delta=True)
 
 
+# Amtliche Texte des Seewetterdienstes. Der Name steht in der Meldung selbst; „LATEST“ zeigt auf die neueste
+REPORTS = {"warning": "WODL45", "coast": "FQEN51", "sea": "FQEN50", "medium": "FXDL40"}
+
+
+def reports(now):
+    out = {}
+    for name, code in REPORTS.items():
+        try:
+            # Rahmen aus Steuerzeichen, wie beim Fernschreiber
+            text = re.sub(r"[^\n -\xff]", "", get(f"{MARINE}/{code}_EDZW_LATEST").decode("latin-1")).strip()
+            # Kopf nach WMO: Tag, Stunde, Minute in UTC, ohne Monat
+            day, hour, minute = map(int, re.search(r"^\S+ \S+ (\d\d)(\d\d)(\d\d)$", text, re.M).groups())
+            month = now if day <= now.day + 1 else now.replace(day=1) - timedelta(days=1)
+            issued = month.replace(day=day, hour=hour, minute=minute, second=0, microsecond=0)
+            # Ohne neue Ausgabe bleibt die alte Datei liegen; eine Warnung von vor Tagen hilft niemandem
+            if now - issued < timedelta(days=2):
+                out[name] = {"issued": int(issued.timestamp()), "text": text.split("\n", 1)[1].strip(" \n=")}
+        except (OSError, AttributeError, ValueError) as e:
+            print(f"::warning::{name} fehlt: {e}", flush=True)
+    return out
+
+
 PARTS = {"wind_near": wind, "wind_far": wind, "waves_near": sea, "waves_far": sea, "current_db": stream, "current_wb": stream, "current_far": stream}
 
 
@@ -256,8 +280,9 @@ def main():
                 print(f"::warning::{name} fehlt: {e}", flush=True)
     if not {"wind_near", "wind_far"} & index.keys():
         sys.exit("Kein Wind, alte Vorhersage bleibt stehen")
-    made = int(datetime.now(UTC).timestamp())
-    (folder / "index.json").write_text(json.dumps({"made": made, "failed": failed, "grids": index}) + "\n")
+    now = datetime.now(UTC)
+    whole = {"made": int(now.timestamp()), "failed": failed, "grids": index, "reports": reports(now)}
+    (folder / "index.json").write_text(json.dumps(whole, ensure_ascii=False) + "\n")
 
 
 if __name__ == "__main__":
