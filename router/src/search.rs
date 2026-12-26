@@ -177,7 +177,7 @@ impl<'a> World<'a> {
             let (p, q) = (a.lerp(b, i as f64 / n as f64), a.lerp(b, (i + 1) as f64 / n as f64));
             let l = self.local(p.lerp(q, 0.5), time)?;
             let v = p.to(q);
-            let s = l.over_ground(polar(v).1, trim).or_else(|| l.short_tacks(polar(v).1))?;
+            let s = l.toward(polar(v).1, trim)?;
             let flags = self.area.part(p, q);
             let (seconds, price) = self.cost(&l, &s, trim, v[0].hypot(v[1]) / s.sog * 3600.0, flags);
             each(p, time, &l, &s, flags);
@@ -210,6 +210,11 @@ impl Local<'_> {
         Step { trim, performance: p, track, twa, sog, cog, short: false }
     }
 
+    /// Über Grund in Richtung `cog`, egal wie
+    fn toward(&self, cog: f64, before: Option<Trim>) -> Option<Step> {
+        self.over_ground(cog, before).or_else(|| self.short_tacks(cog)).or_else(|| self.between_sails(cog, before))
+    }
+
     /// Vorhalten, damit der Kurs über Grund stimmt
     fn over_ground(&self, cog: f64, before: Option<Trim>) -> Option<Step> {
         let c = self.weather.current;
@@ -232,16 +237,53 @@ impl Local<'_> {
         None
     }
 
-    /// Dreht der Wind auf einem Schlag so weit, dass er nicht mehr anliegt, geht es mit kurzen Schlägen
-    /// weiter: Fahrt nach Luv statt durchs Wasser. `cost` macht das teuer, damit echte Schläge gewinnen.
+    /// Wie `over_ground`, wenn dessen Näherung nicht hinfindet, weil die Fahrt an einem Segelwechsel springt:
+    /// Beim gesuchten Kurs wechselt der Versatz quer zum Ziel das Vorzeichen
+    fn between_sails(&self, cog: f64, before: Option<Trim>) -> Option<Step> {
+        let c = self.weather.current;
+        let (s, k) = (cog * RAD).sin_cos();
+        let across = c[1] * k - c[0] * s;
+        let side = -across.signum();
+        let ahead = |lead: f64| {
+            let step = self.through_water(cog + side * lead, before);
+            let over = step.performance.speed * (lead * RAD).sin() >= across.abs();
+            (step, over)
+        };
+        let mut hi = (1..=10).map(|i| 5.0 * i as f64).find(|lead| ahead(*lead).1)?;
+        let mut lo = hi - 5.0;
+        for _ in 0..5 {
+            let mid = 0.5 * (lo + hi);
+            if ahead(mid).1 {
+                hi = mid
+            } else {
+                lo = mid
+            }
+        }
+        // Nicht am toten Winkel: Neben dem Stillstand schenkte die Abweichung Höhe
+        let step = ahead(hi).0;
+        (ahead(lo).0.performance.speed > 0.0 && step.sog > 0.2 && wrap(step.cog - cog).abs() < 3.0).then_some(step)
+    }
+
+    /// Liegt der Kurs auf einem Schlag nicht mehr an, geht es mit kurzen Schlägen weiter. Der Strom versetzt
+    /// beide Schläge; ihr Verhältnis ist so gewählt, dass sie zusammen auf `cog` führen.
+    /// `cost` macht das teuer, damit echte Schläge gewinnen.
     fn short_tacks(&self, cog: f64) -> Option<Step> {
         let (up, _) = self.slice.vmg();
-        let track = self.twd - up;
-        let mut s = self.through_water(track, None);
-        let made = s.performance.speed * (up * RAD).cos();
         let (dir, c) = (vector(1.0, cog), self.weather.current);
-        let sog = made + dir[0] * c[0] + dir[1] * c[1];
-        (wrap(self.twd - cog).abs() < up && sog > 0.2).then(|| {
+        let [a, b] = [up, -up].map(|twa| {
+            let s = self.through_water(self.twd - twa, None);
+            let v = vector(s.sog, s.cog);
+            (s, v, dir[0] * v[1] - dir[1] * v[0])
+        });
+        // Quer zum Ziel müssen sich die Schläge aufheben
+        if a.2 * b.2 >= 0.0 {
+            return None;
+        }
+        let share = b.2 / (b.2 - a.2);
+        let sog = [(a.1, share), (b.1, 1.0 - share)].iter().map(|(v, k)| k * (dir[0] * v[0] + dir[1] * v[1])).sum::<f64>();
+        // Zwischen den Schlägen liegt auch die Gegenrichtung, wenn der Strom beide zurückwirft
+        let mut s = if share >= 0.5 { a.0 } else { b.0 };
+        (sog > 0.2 && s.performance.speed > c[0].hypot(c[1])).then(|| {
             (s.sog, s.cog, s.short) = (sog, cog, true);
             s
         })
@@ -452,4 +494,43 @@ fn fastest(w: &World, departure: f64, distance: f64) -> f64 {
         }
     }
     1.08 * top + stream
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Jeder Kurs über Grund ist fahrbar, solange der Strom schwächer ist als das Boot: direkt oder mit kurzen Schlägen.
+    /// Beide Schläge samt Strom müssen zusammen genau in Richtung `cog` führen.
+    #[test]
+    fn no_gap_beside_the_dead_angle() {
+        let polar_ = Polar::parse(include_str!("../../data/polar.json")).unwrap();
+        let settings = Settings { motor_below: 0.0, harbour: 0.0, ..Default::default() };
+        let (mut short, mut wrong) = (0, vec![]);
+        for (tws, hs) in [(10.0, 0.3), (18.0, 0.6), (24.0, 1.2)] {
+            for (drift, set) in [(0.0, 0.0), (0.3, 60.0), (0.6, 90.0), (0.6, 270.0), (1.5, 200.0), (1.5, 330.0)] {
+                let sea = Sea { hs, tp: 3.5, from: 20.0 };
+                let slice = polar_.slice(&settings.limits, tws, 0.0, sea);
+                let l = Local { weather: Weather { current: vector(drift, set), ..Default::default() }, tws, twd: 0.0, sea, slice, motor: false, settings: &settings };
+                for cog in (0..360).map(f64::from) {
+                    let Some(s) = l.toward(cog, None) else {
+                        wrong.push((tws, drift, set, cog));
+                        continue;
+                    };
+                    if s.short {
+                        short += 1;
+                        // Im mitbewegten Wasser: Was nach Abzug des Stroms bleibt, kann höchstens die Höhe der Schläge haben
+                        let v = vector(s.sog, cog);
+                        let c = l.weather.current;
+                        let up = l.slice.vmg().0;
+                        let best = [up, -up].map(|a| l.through_water(a, None).performance.speed * (a * RAD).cos());
+                        let made = v[0] - c[0];
+                        assert!(made <= best[0].max(best[1]) + 1e-6 && made >= best[0].min(best[1]) - 1e-6, "{tws} {drift} {set} {cog}: {made} {best:?}");
+                    }
+                }
+            }
+        }
+        assert!(short > 500, "{short}");
+        assert!(wrong.is_empty(), "{} Lücken: {:?}", wrong.len(), &wrong[..wrong.len().min(12)]);
+    }
 }

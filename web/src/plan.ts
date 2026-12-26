@@ -24,6 +24,8 @@ export function departures(now: number, end: number): number[] {
   const first = 1800 * Math.ceil(now / 1800);
   return Array.from({ length: Math.max(0, Math.ceil((end - first) / 1800)) }, (_, i) => first + 1800 * i);
 }
+/** Betrifft der Fehler nur diese Abfahrt? Sonst fehlen Daten oder die Punkte passen nicht, dann scheitern auch alle weiteren */
+export const oneOff = (error: string) => /^(Kein Weg|Der Strom|Die Suche)/.test(error);
 export const number = (v: number, digits = 0) => v.toLocaleString("de-DE", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 export const bearing = (v: number) => `${String(Math.round(((v % 360) + 360) % 360) % 360).padStart(3, "0")}°`;
 export function duration(seconds: number): string {

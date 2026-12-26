@@ -280,6 +280,7 @@ p.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color
 #departures button[aria-pressed="true"] { background: var(--pick); color: inherit; }
 #departures .bar { height: 12px; border-radius: 0 4px 4px 0; background: #6aabf1; }
 #departures .best .bar { background: var(--blue); }
+#departures .none { padding: 6px 2px; color: var(--soft); }
 #departures small { grid-column: 2 / 4; color: var(--soft); margin-top: -4px; }
 #saved li { display: flex; gap: 6px; margin-top: 6px; }
 #saved li button:first-child { flex: 1; text-align: left; }

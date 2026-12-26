@@ -5,7 +5,7 @@ import { $, attempt, button as knob, field, make } from "./dom.ts";
 import type { Glyphs, Kind } from "./glyphs.ts";
 import { HARBOURS, nameOf } from "./harbours.ts";
 import { area, dot, line, marker, spot, type Feature, type Sheet } from "./map.ts";
-import { at, bearing, dayOf, DEFAULTS, departures, duration, gpx, GROUPS, legs, moment, number, onDay, SAILS, type Leg } from "./plan.ts";
+import { at, bearing, dayOf, DEFAULTS, departures, duration, gpx, GROUPS, legs, moment, number, oneOff, onDay, SAILS, type Leg } from "./plan.ts";
 import type { Bench } from "./pilot.ts";
 import { judge, VERDICTS, type Trip } from "./trip.ts";
 import { along } from "./report.ts";
@@ -521,7 +521,9 @@ $("compare-go").onclick = async () => {
   const best = $<HTMLButtonElement>("best");
   const times = departures(Date.now() / 1000, dataEnd);
   const rows: ReturnType<typeof departureRow>[] = [];
-  const waiting = new Map<number, Plan>();
+  // Ohne Plan: Für diese eine Abfahrt gibt es keine Route
+  const waiting = new Map<number, Plan | null>();
+  let shown = 0;
   let next = 0;
   let limit = times.length;
   let failure = "";
@@ -531,14 +533,19 @@ $("compare-go").onclick = async () => {
 
   function show() {
     // Fertige Pläne kommen durcheinander an, die Liste wächst der Reihe nach
-    for (let p = waiting.get(rows.length); p && rows.length < limit; p = waiting.get(rows.length)) {
-      const day = dayOf(p.departure);
-      if (!rows.length || day !== dayOf(times[rows.length - 1])) list.append(make("li", { className: "day", textContent: day }));
+    for (let p = waiting.get(shown); p !== undefined && shown < limit; p = waiting.get(shown)) {
+      const day = dayOf(times[shown]);
+      if (!shown || day !== dayOf(times[shown - 1])) list.append(make("li", { className: "day", textContent: day }));
+      shown++;
+      if (!p) {
+        list.append(make("li", { className: "none", textContent: `${at(times[shown - 1])} keine Route gefunden` }));
+        continue;
+      }
       const row = departureRow(p);
       list.append(row.item);
       rows.push(row);
     }
-    button.textContent = `Rechnet ${rows.length} von ${limit} …`;
+    button.textContent = `Rechnet ${shown} von ${limit} …`;
     if (!rows.length) return;
     const high = Math.max(...rows.map((r) => r.span));
     const winner = rows.reduce((a, b) => (b.span < a.span ? b : a));
@@ -562,7 +569,10 @@ $("compare-go").onclick = async () => {
         if (p.arrival > dataEnd) limit = Math.min(limit, i);
         else waiting.set(i, p);
       } catch (e) {
-        if (i < limit) [limit, failure] = [i, (e as Error).message];
+        const why = String((e as Error).message ?? e);
+        if (oneOff(why)) waiting.set(i, null);
+        else if (i < limit) limit = i;
+        failure ||= why;
       }
       if (run === comparing) show();
     }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bearing, departures, duration, gpx, legs, moment, SAILS } from "../src/plan.ts";
+import { bearing, departures, duration, gpx, legs, moment, oneOff, SAILS } from "../src/plan.ts";
 import { flatten, invent, SCENARIO, windAt } from "../src/weather.ts";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -295,4 +295,20 @@ test("Vorschlag als Link", () => {
   assert.equal(fromLink("#anderes"), null);
   // Ein fremder Link darf nichts außerhalb der Karte einschleusen
   assert.throws(() => fromLink(new URL(toLink("https://example.org/", { ...p, points: [{ name: "a", lat: 0, lon: 0 }, p.points[0]] })).hash));
+});
+
+test("Eine Abfahrt ohne Route beendet den Vergleich nicht", () => {
+  // Der Wortlaut kommt aus dem Router: Ändert er sich dort, fällt es hier auf
+  const source = ["route", "search"].map((f) => readFileSync(new URL(`../../router/src/${f}.rs`, import.meta.url), "utf8")).join();
+  for (const [text, single] of [
+    ["Der Strom ist auf einem Teilstück stärker als die Fahrt", true],
+    ["Kein Weg zum Ziel gefunden", true],
+    ["Die Suche ist zu groß geworden", true],
+    ["Die Vorhersage endet vor der Ankunft", false],
+    ["Für die Abfahrt gibt es keine Windvorhersage", false],
+    ["Kein Seeweg mit genug Tiefe", false],
+  ]) {
+    assert.ok(source.includes(text), text);
+    assert.equal(oneOff(text), single, text);
+  }
 });
