@@ -38,6 +38,8 @@ Für jeden Schritt zählt der Wind über dem Wasser, also mit Strom, und die Wel
 ## Annahmen und Grenzen
 
 - Setzungen, in der Oberfläche änderbar: Mindesttiefe 2 m, Lage bis 25°, Motor unter 5 kn Wind und 1 sm um Start und Ziel mit 5,5 kn. Fest: 40 s je Wende, 60 s je Halse.
+- Höher als 42° am wahren Wind fährt der Router nicht (änderbar). Die Polare ist dort zu schnell und würde in glattem Wasser mit 31 bis 36° kreuzen; zwei ORC-Messbriefe der Dehler 37 nennen 39 bis 45°.
+- „Kurze Schläge“ sind ein Notbehelf, wo kein Kurs anliegt, etwa in engem Fahrwasser: Die Karte zeigt sie als gerade Linie, der Törnplan meldet sie.
 - Tiefen gelten bei Kartennull, ohne Tide. Karten kennen meist nur Stufen: „2 m“ heißt 2 bis 5 m.
 - Außerhalb der deutschen Karten (Dänemark) weiß der Router nur aus dem Strömungsmodell, wo Wasser ist. Solche Stücke meldet er.
 - Schutzgebiete mit Befahrensregeln meldet er oder meidet sie auf Wunsch; Schutzzeiten kennt er nicht. Verkehrstrennungsgebiete, Betonnung und militärische Übungen fehlen.

@@ -394,6 +394,7 @@ fn summarise(plan: &mut Plan) {
         (share(&|s| s.flags & RESTRICTED != 0), "in Gebieten mit Befahrensregeln: Schutzzeiten prüfen"),
         (share(&|s| s.flags & NEAR != 0), "näher als 0,1 sm an Land oder Flach"),
         (share(&|s| s.flags & SHALLOW != 0), "über Flächen mit weniger als 1 m unter dem Kiel bei Kartennull: Wasserstand prüfen"),
+        (share(&|s| s.short), "mit kurzen Schlägen gegenan; auf der Karte als gerade Linie, die Wenden sind nicht eingerechnet"),
         (share(&|s| s.over), "über der Grenze der Krängung, kein Segel hält sie ein"),
         (share(&|s| s.tide_repeated), "nach dem Ende der Stromvorhersage: Tide von davor wiederholt"),
     ] {

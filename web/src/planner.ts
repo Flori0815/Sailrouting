@@ -21,7 +21,7 @@ interface Memory extends Route {
 
 const STORE = "sailrouting-obrigado";
 const DEFAULTS: Settings = {
-  limits: { heel: 25, waveDrag: 1, without: ["code0"] },
+  limits: { heel: 25, close: 42, waveDrag: 1, without: ["code0"] },
   depth: 2,
   avoidRestricted: false,
   motorBelow: 5,
@@ -199,6 +199,7 @@ type Field = [string, string, (s: Settings) => number, (s: Settings, v: number) 
 const FIELDS: Field[] = [
   ["Mindesttiefe, m", "Kartentiefe ohne Tide; Tiefgang 1,54 m. Karten kennen meist nur die Stufen 2, 5 und 10 m", (s) => s.depth, (s, v) => (s.depth = v), 1.5, 10, 0.5],
   ["Höchste Lage, Grad", "Darüber wird gerefft", (s) => s.limits.heel, (s, v) => (s.limits.heel = v), 10, 35, 1],
+  ["Höchste Höhe am Wind, Grad", "Zum wahren Wind. Zwei Dehler-37-Messbriefe: 39 bis 45°", (s) => s.limits.close, (s, v) => (s.limits.close = v), 30, 60, 1],
   ["Wind meiden ab, kn", "Umwege ja, Sperre nein", (s) => s.maxWind, (s, v) => (s.maxWind = v), 10, 45, 1],
   ["Wellen meiden ab, m", "", (s) => s.maxHs, (s, v) => (s.maxHs = v), 0.5, 6, 0.1],
   ["Motor unter, kn Wind", "0 = nur segeln", (s) => s.motorBelow, (s, v) => (s.motorBelow = v), 0, 12, 0.5],

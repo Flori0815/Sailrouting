@@ -4,7 +4,7 @@ export interface Pos {
 }
 
 export interface Settings {
-  limits: { heel: number; waveDrag: number; without: string[] };
+  limits: { heel: number; close: number; waveDrag: number; without: string[] };
   depth: number;
   avoidRestricted: boolean;
   motorBelow: number;

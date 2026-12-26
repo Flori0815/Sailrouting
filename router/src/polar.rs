@@ -39,6 +39,9 @@ pub struct Polar {
 #[serde(default, rename_all = "camelCase")]
 pub struct Limits {
     pub heel: f64,
+    /// Kleinster Winkel zum wahren Wind, Grad. Das Modell kreuzt in glattem Wasser am besten mit 31 bis 36°,
+    /// zwei ORC-Messbriefe der Dehler 37 nennen 39 bis 45°: 42° ist daraus gesetzt, nicht gemessen.
+    pub close: f64,
     pub code0_aws: f64,
     pub code0_awa: [f64; 2],
     /// Faktor auf den Zusatzwiderstand im Seegang
@@ -47,9 +50,12 @@ pub struct Limits {
     pub without: Vec<String>,
 }
 
+/// Grad
+const MARGIN: f64 = 1.5;
+
 impl Default for Limits {
     fn default() -> Self {
-        Self { heel: 25.0, code0_aws: 16.0, code0_awa: [45.0, 110.0], wave_drag: 1.0, without: vec![] }
+        Self { heel: 25.0, close: 42.0, code0_aws: 16.0, code0_awa: [45.0, 110.0], wave_drag: 1.0, without: vec![] }
     }
 }
 
@@ -154,7 +160,7 @@ impl Slice<'_> {
     pub fn with(&self, i: usize, track: f64) -> Option<Performance> {
         let d = &self.polar.data;
         let twa = wrap(self.twd - track).abs();
-        if twa < d.twa[0] || self.tws <= 0.0 || self.tws > d.tws[d.tws.len() - 1] || i >= d.sails.len() {
+        if twa < self.closest() || self.tws <= 0.0 || self.tws > d.tws[d.tws.len() - 1] || i >= d.sails.len() {
             return None;
         }
         self.one(i, twa, cell(&d.twa, twa), cell(&d.wave, wrap(self.sea.from - track).abs()))
@@ -180,8 +186,8 @@ impl Slice<'_> {
     pub fn best(&self, track: f64) -> Performance {
         let d = &self.polar.data;
         let twa = wrap(self.twd - track).abs();
-        if twa < d.twa[0] || self.tws <= 0.0 || self.tws > d.tws[d.tws.len() - 1] {
-            return Performance { heel: if twa < d.twa[0] { 0.0 } else { 90.0 }, ..Default::default() };
+        if twa < self.closest() || self.tws <= 0.0 || self.tws > d.tws[d.tws.len() - 1] {
+            return Performance { heel: if twa < self.closest() { 0.0 } else { 90.0 }, ..Default::default() };
         }
         let (a, w) = (cell(&d.twa, twa), cell(&d.wave, wrap(self.sea.from - track).abs()));
         let mut found: Option<Performance> = None;
@@ -199,6 +205,15 @@ impl Slice<'_> {
         found.unwrap_or(Performance { heel: 90.0, over: true, ..Default::default() })
     }
 
+    fn closest(&self) -> f64 {
+        self.limits.close.max(self.polar.data.twa[0])
+    }
+
+    /// Winkel für einen Schlag, der auch beim Nachrechnen noch anliegt
+    pub fn holds(&self, twa: f64) -> bool {
+        twa.abs() >= self.closest() + 0.9 * MARGIN
+    }
+
     /// Windwinkel mit der höchsten Fahrt nach Luv und nach Lee
     pub fn vmg(&self) -> (f64, f64) {
         let mut best = [(0.0, 45.0), (0.0, 170.0)];
@@ -211,7 +226,8 @@ impl Slice<'_> {
             }
         };
         // Am Wind liegt es zwischen 35 und 60°, vor dem Wind oberhalb von 130°
-        (0..13).for_each(|i| test(36.0 + 2.0 * i as f64));
+        // Etwas Abstand zur Grenze: Genau dort bliebe der Schlag beim Nachrechnen stehen
+        (0..13).for_each(|i| test((self.closest() + MARGIN).max(36.0) + 2.0 * i as f64));
         (0..11).for_each(|i| test(130.0 + 5.0 * i as f64));
         (best[0].1, best[1].1)
     }
