@@ -13,6 +13,7 @@ import { offer } from "./offer.ts";
 import { ONLINE, Sheet, type ChartSource } from "./map.ts";
 import { adopt, lastPoints, startPlanner } from "./planner.ts";
 import { startBoardSetup, startHomeSetup } from "./setup.ts";
+import { startShare } from "./share.ts";
 import { access, api, BoardStore, GithubStore, LocalStore, type Store } from "./sync.ts";
 
 type View = "plan" | "brief" | "drive" | "log" | "setup";
@@ -121,6 +122,7 @@ const brief: ReturnType<typeof startBrief> | null = startBrief({
   download: planner.download,
   note: (text) => (store.hasLog ? void attempt(store.add({ type: "ereignis", text }), "Eingetragen") : toast("Erst unter „Boot“ mit dem Logbuch verbinden")),
 });
+startShare(() => system);
 const extras = { origins: () => freshness!.list() };
 const log = startLog(() => store, sheet, () => view === "log");
 const setup = board

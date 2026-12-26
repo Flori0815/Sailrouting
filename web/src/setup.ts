@@ -6,6 +6,7 @@ import type { Origin, System } from "./origins.ts";
 import { recorded, type Simulation, type Snapshot } from "./live.ts";
 import { number, onDay } from "./plan.ts";
 import { programPart } from "./program.ts";
+import { onPi, qr } from "./share.ts";
 import { access, api, GithubStore, setAccess } from "./sync.ts";
 
 type Source = { kind: "tcp"; address: string } | { kind: "udp"; port: number } | { kind: "demo" };
@@ -118,14 +119,10 @@ export function startBoardSetup(active: () => boolean, extras: BoardExtras) {
     const repo = make("input", { type: "text", value: c.logbook, placeholder: "git@github.com:Name/Repo.git", ariaLabel: "Repo für das Logbuch" });
     const key = make("div", { id: "key" });
     const showKey = async () => {
-      const [{ default: qrcode }, s] = await Promise.all([import("qrcode-generator"), api<System>("system")]);
-      // Am Pi selbst heißt die Seite „localhost“, damit fängt ein Handy nichts an
-      const url = `http://${s.address ?? location.hostname}${location.port && `:${location.port}`}/schluessel`;
-      const qr = qrcode(0, "M");
-      qr.addData(url);
-      qr.make();
+      const url = onPi(await api<System>("system"), "schluessel");
+      const code = await qr(url, "QR-Code zur Seite mit dem Schlüssel");
       key.replaceChildren(
-        make("img", { src: qr.createDataURL(6, 24), alt: "QR-Code zur Seite mit dem Schlüssel" }),
+        code,
         make("p", {}, "Mit der Handykamera scannen, das Handy muss im selben WLAN sein. Oder am Laptop öffnen: ", make("a", { href: url, target: "_blank", textContent: url })),
       );
     };
