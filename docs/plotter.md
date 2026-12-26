@@ -71,7 +71,7 @@ In der Claude-App unter Code dieses Repo öffnen und schreiben, was ihr vorhabt.
 
 Das Logbuch liegt als private Ablage auf GitHub. Der Pi schreibt zuerst auf seine Karte und gleicht ab, sobald Internet da ist.
 
-- **Pi:** Unter „Boot“ im Expertenmodus die SSH-Adresse des privaten Repos eintragen, „Schlüssel für GitHub zeigen“ und ihn dort unter Settings, Deploy keys mit Schreibrecht eintragen.
+- **Pi:** Unter „Boot“ im Expertenmodus die SSH-Adresse des privaten Repos speichern, dann „Schlüssel aufs Handy“: Der QR-Code öffnet auf einem Handy im selben WLAN eine Seite (`/schluessel`), von der sich der Schlüssel kopieren und bei GitHub eintragen lässt. „Allow write access“ ankreuzen.
 - **Homepage:** Unter „Boot“ im Expertenmodus einen „Fine-grained token“ eintragen, der nur dieses eine Repo lesen und schreiben darf (Contents). Er bleibt im Browser. Alle Seiten unter derselben Adresse `….github.io` teilen sich diesen Speicher, dort also keine fremden Seiten veröffentlichen.
 
 Abgeglichen werden Einträge, gespeicherte Routen und die Tracks der Tage mit mehr als 0,3 sm.

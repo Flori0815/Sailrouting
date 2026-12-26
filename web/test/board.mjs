@@ -142,6 +142,28 @@ async function onBoard() {
   assert.equal((await get("config")).limits.depth, 20);
   await picture(page, "mehr");
 
+  // Der Schlüssel für GitHub kommt über einen QR-Code aufs Handy
+  await page.locator("#setup summary", { hasText: "Logbuch und Abgleich" }).click();
+  await page.getByLabel("Repo für das Logbuch").fill("git@github.com:boot/log.git");
+  await page.locator("#setup details", { hasText: "Schlüssel aufs Handy" }).getByRole("button", { name: "Speichern" }).click();
+  await until(page, "toast", "Gespeichert");
+  await page.waitForTimeout(500);
+  await page.click("text=Schlüssel aufs Handy");
+  await page.waitForFunction(() => document.querySelector("#key img")?.naturalWidth > 100);
+  await page.locator("#key").scrollIntoViewIfNeeded();
+  await picture(page, "schluessel-pi");
+  const address = await page.getAttribute("#key a", "href");
+  assert.match(address, /^http:\/\/[\d.]+:8097\/schluessel$/);
+  const phone = await browser.newPage({ viewport: { width: 390, height: 780 } });
+  await phone.goto(address.replace(/\/\/[\d.]+/, "//127.0.0.1"));
+  assert.equal(await phone.getAttribute("a.go", "href"), "https://github.com/boot/log/settings/keys/new");
+  await phone.click("#copy");
+  assert.equal(await phone.textContent("#copy"), "Kopiert");
+  assert.equal(await phone.evaluate(() => getSelection().toString()), await (await fetch("http://127.0.0.1:8097/api/key")).text());
+  await picture(phone, "schluessel-handy");
+  await phone.close();
+  await page.locator("#setup summary", { hasText: "Logbuch und Abgleich" }).click();
+
   // Simulation beenden: Alles Erfundene ist weg, dann neu starten und eine Kollision auslösen
   await page.click("#simulation >> text=Beenden");
   await page.locator("#simulation").waitFor({ state: "hidden" });

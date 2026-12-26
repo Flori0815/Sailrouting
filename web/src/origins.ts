@@ -38,6 +38,8 @@ export interface System {
   forecast: { made: number; shipped: boolean };
   /** Ist ein Repo für den Abgleich eingerichtet? */
   synced: boolean;
+  /** Adresse des Pi im Bordnetz */
+  address: string | null;
   /** Verteiler für andere Programme im Bordnetz */
   share: { port: number; clients: number; error: string | null };
 }

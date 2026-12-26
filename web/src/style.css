@@ -56,6 +56,7 @@ body[data-view="brief"] #chart { visibility: hidden; }
 #simulation[hidden] { display: none; }
 #simulation b { flex: 1 1 200px; }
 #simulation button { min-height: 40px; background: #fff; color: #2a1d00; border: 0; }
+#key img { display: block; width: 100%; max-width: 260px; margin: 12px 0; image-rendering: pixelated; }
 .recordings { max-height: 320px; overflow-y: auto; }
 .recordings li { display: flex; align-items: center; gap: 8px; }
 .recordings li > span { flex: 1; }
