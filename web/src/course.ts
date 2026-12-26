@@ -23,7 +23,8 @@ export interface Course {
   title?: string;
 }
 
-const same = (a: Pos, b: Pos) => a.lat === b.lat && a.lon === b.lon;
+/** Derselbe Punkt? Auf dem Weg durch den Router kann sich die letzte Stelle ändern; Punkte liegen dort mindestens 9 m auseinander */
+export const same = (a: Pos, b: Pos) => Math.abs(a.lat - b.lat) < 1e-7 && Math.abs(a.lon - b.lon) < 1e-7;
 
 /** Aus dem Wetterweg eine Linie zum Ändern. Zwischenpunkte der Crew bleiben ihre */
 export function fromPlan(plan: Plan, via: Knot[], key: string): Course {

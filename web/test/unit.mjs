@@ -306,8 +306,10 @@ test("Koordinaten, wie man sie abliest", () => {
 
 test("Eigene Punkte bleiben als Schläge erhalten, Hindernisse werden genannt", () => {
   const at = (lat, time, over = {}) => sample({ pos: { lat, lon: 10 }, time, turn: false, flags: 0, ...over });
+  // Der Router gibt Koordinaten manchmal um die letzte Stelle verschoben zurück
+  assert.notEqual(54.1 + 7.2e-15, 54.1);
   const samples = [at(54, 0, { knot: true }), at(54.05, 600, { flags: 1 }), at(54.1, 1200, { knot: true, flags: 1 }), at(54.15, 1800), at(54.2, 2400, { flags: 1 })];
-  const p = { ...plan, arrival: 3000, samples, knots: [{ lat: 54, lon: 10 }, { lat: 54.1, lon: 10, name: "Tonne 5" }, { lat: 54.3, lon: 10 }] };
+  const p = { ...plan, arrival: 3000, samples, knots: [{ lat: 54, lon: 10 }, { lat: 54.1 + 7.2e-15, lon: 10, name: "Tonne 5" }, { lat: 54.3, lon: 10 }] };
   assert.deepEqual(legs(p).map((l) => l.action), ["Ablegen", "Kursänderung bei Tonne 5"]);
   assert.deepEqual(legs({ ...p, knots: undefined }).length, 1);
   assert.deepEqual(passing(p, p.knots), [0, 1200, 3000]);

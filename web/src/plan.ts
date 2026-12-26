@@ -1,4 +1,5 @@
 /** Rechnen und Formatieren ohne Karte und Seite, geprüft in test/unit.mjs */
+import { same } from "./course.ts";
 import type { Plan, Pos, Sample, Settings } from "./types.ts";
 
 /** Voreinstellung der Grenzen; in der Oberfläche änderbar */
@@ -85,7 +86,7 @@ export function legs(plan: Plan): Leg[] {
     const next = plan.samples[i + 1]?.time ?? plan.arrival;
     const before = plan.samples[i - 1];
     const last = out.at(-1);
-    const own = s.knot ? plan.knots?.find((k) => k.lat === s.pos.lat && k.lon === s.pos.lon) : undefined;
+    const own = s.knot ? plan.knots?.find((k) => same(k, s.pos)) : undefined;
     const what = action(before, s);
     const bend = last ? Math.abs(((s.heading - last.heading + 540) % 360) - 180) : 0;
     if (!last || what !== "Kursänderung" || own || (s.turn && bend >= 8)) {
