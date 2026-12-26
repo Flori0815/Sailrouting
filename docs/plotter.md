@@ -30,11 +30,21 @@ Fünf Ansichten, in der Reihenfolge eines Törns, an Bord und auf der Homepage g
 | **Logbuch** | Eintragen und nachlesen |
 | **Boot** | Herkunft aller Daten, Expertenmodus |
 
+**Route anpassen:** Der Knopf steht beim Ergebnis.
+
+- **Ausweichen:** die Linie anfassen und ziehen, daraus wird ein Punkt. Antippen setzt einen Punkt, ein Tipp auf einen Punkt löscht ihn oder merkt ihn als Ort. Ankunft und Umweg stehen schon beim Ziehen oben im Bild.
+- **Gerechnet** werden nur Zeit, Segel und Fahrt auf eurer Linie, für das Wetter zur jeweiligen Stunde. Der Router sucht keinen neuen Weg. Liegt ein Abschnitt nicht an, rechnet er mit kurzen Schlägen und sagt es.
+- **Rot** heißt: Die Linie führt über Land, Flach oder eine Sperrfläche. Sie wird trotzdem gerechnet, die Entscheidung bleibt bei euch.
+- **Zurück:** Pfeile für Rückgängig und Wiederholen, „Zurück zum Wetterweg“, oder „Wetterweg durch eure Punkte“ für eine neue Suche, die eure Punkte einhält.
+- **Unterwegs:** „Route ändern“ in „Fahrt“ nimmt den Rest der Route ab der eigenen Position. „Diese Route fahren“ übergibt ihn dem Plotter.
+
+**Eigene Orte:** Auf der Karte lange drücken (Maus: rechte Taste): „Hier entlang“, „Hier starten“, „Hierhin“ oder „Ort merken“. Gemerkte Orte stehen auf der Karte und in „Von“ und „Nach“.
+
 **Aufs Handy:** Der Knopf oben rechts zeigt QR-Codes für die Crew: einen zum Router auf der Homepage, an Bord dazu einen zum Plotter im WLAN des Boots.
 
 Oben rechts steht immer, wie alt Wetter, GPS und Karte sind. Antippen zeigt zu jeder Angabe Urheber, Weg, Alter und Grenzen. In „Fahrt“ geht das auch mit einem Tipp auf den Wert.
 
-**Expertenmodus:** Schalter unten in „Planen“ und in „Boot“, je Gerät gemerkt. Er zeigt zusätzlich Zwischenpunkte, eigene Grenzen, Sperrflächen, Wetterebenen, Isochronen, alle Messwerte, Polare, GPX, erfundenes Wetter und die ganze Einrichtung. Eigene Grenzen und Sperrflächen gelten auch ohne ihn weiter; dann steht es beim Ergebnis dabei.
+**Expertenmodus:** Schalter unten in „Planen“ und in „Boot“, je Gerät gemerkt. Er zeigt zusätzlich Zwischenpunkte für die Suche, alle Punkte der Route mit Koordinaten zum Eintippen, eigene Grenzen, Sperrflächen, Wetterebenen, Isochronen, alle Messwerte, Polare, GPX, erfundenes Wetter und die ganze Einrichtung. Eigene Grenzen und Sperrflächen gelten auch ohne ihn weiter; dann steht es beim Ergebnis dabei.
 
 **Abschnitt im SailSim:** Im Überblick steht unter „Schlag für Schlag“ zu jedem Abschnitt „Ansehen“. Der [SailSim](https://flori0815.github.io/SailSim/) zeigt dann Wind, Wellen und Strom wie vorhergesagt und das Boot mit den geplanten Segeln, daneben Fahrt und Krängung aus Plan und Simulation. Von dort geht es zum nächsten Abschnitt oder in die Böe. An Bord läuft er ohne Internet: Er kommt mit dem Paket, nur die Segeltabellen der ORC holt der Pi beim ersten Mal selbst von der Quelle (Rechte unklar, darum nicht im Paket). Neue Fassungen des SailSim kommen spätestens nach einem Tag mit dem nächsten Update. Unter Motor zeigt er das Boot unter Segeln, einen Motor kennt er nicht.
 
@@ -76,7 +86,7 @@ Das Logbuch liegt als private Ablage auf GitHub. Der Pi schreibt zuerst auf sein
 - **Pi:** Unter „Boot“ im Expertenmodus die SSH-Adresse des privaten Repos speichern, dann „Schlüssel aufs Handy“: Der QR-Code öffnet auf einem Handy im selben WLAN eine Seite (`/schluessel`), von der sich der Schlüssel kopieren und bei GitHub eintragen lässt. „Allow write access“ ankreuzen.
 - **Homepage:** Unter „Boot“ im Expertenmodus einen „Fine-grained token“ eintragen, der nur dieses eine Repo lesen und schreiben darf (Contents). Er bleibt im Browser. Alle Seiten unter derselben Adresse `….github.io` teilen sich diesen Speicher, dort also keine fremden Seiten veröffentlichen.
 
-Abgeglichen werden Einträge, gespeicherte Routen und die Tracks der Tage mit mehr als 0,3 sm.
+Abgeglichen werden Einträge, gespeicherte Routen, eigene Orte und die Tracks der Tage mit mehr als 0,3 sm.
 
 ## Was sich von selbst erneuert
 

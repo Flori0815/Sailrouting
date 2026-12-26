@@ -14,7 +14,7 @@ export const area = (points: Pos[], properties = {}): Feature => ({ type: "Featu
 export const circle = (p: Pos, radius: number): Feature =>
   area(Array.from({ length: 48 }, (_, i) => ((a) => ({ lat: p.lat + ((radius / 1852) * Math.cos(a)) / 60, lon: p.lon + ((radius / 1852) * Math.sin(a)) / 60 / Math.cos((p.lat * Math.PI) / 180) }))((i * Math.PI) / 24)));
 
-const SHAPES = ["rings", "past", "voyage", "zones", "steer", "anchor", "vectors", "ships"] as const;
+const SHAPES = ["rings", "past", "voyage", "zones", "steer", "anchor", "vectors", "ships", "knots"] as const;
 export type Shape = (typeof SHAPES)[number];
 
 const is = (kind: string): FilterSpecification => ["==", ["get", "kind"], kind];
@@ -24,6 +24,7 @@ const LAYERS: LayerSpecification[] = [
   { id: "voyage-case", source: "voyage", type: "line", filter: is("leg"), layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#fff", "line-width": 8, "line-opacity": 0.9 } },
   { id: "voyage", source: "voyage", type: "line", filter: is("leg"), layout: { "line-join": "round" }, paint: { "line-color": ["get", "color"], "line-width": 4.5 } },
   { id: "voyage-nodes", source: "voyage", type: "circle", filter: is("node"), paint: { "circle-radius": 3.5, "circle-color": "#fff", "circle-stroke-color": "#16212e", "circle-stroke-width": 1.5 } },
+  { id: "voyage-bad", source: "voyage", type: "line", filter: is("bad"), layout: { "line-cap": "round" }, paint: { "line-color": "#d00000", "line-width": 9, "line-opacity": 0.75 } },
   { id: "zones-fill", source: "zones", type: "fill", filter: is("zone"), paint: { "fill-color": "#a01c1c", "fill-opacity": 0.15 } },
   { id: "zones", source: "zones", type: "line", paint: { "line-color": "#a01c1c", "line-width": 2 } },
   { id: "zones-nodes", source: "zones", type: "circle", filter: is("corner"), paint: { "circle-radius": 5, "circle-color": "#a01c1c" } },
@@ -38,6 +39,9 @@ const LAYERS: LayerSpecification[] = [
     type: "symbol",
     layout: { "icon-image": ["get", "icon"], "icon-rotate": ["get", "turn"], "icon-rotation-alignment": "map", "icon-allow-overlap": true, "icon-ignore-placement": true },
   },
+  { id: "knots-line", source: "knots", type: "line", filter: is("rubber"), layout: { "line-join": "round" }, paint: { "line-color": "#16212e", "line-width": 2.5, "line-dasharray": [2, 1.5] } },
+  { id: "knots-grip", source: "knots", type: "circle", filter: is("grip"), paint: { "circle-radius": 5, "circle-color": "#fff", "circle-opacity": 0.75, "circle-stroke-color": "#1757ac", "circle-stroke-width": 1.5, "circle-stroke-opacity": 0.75 } },
+  { id: "knots", source: "knots", type: "circle", filter: ["in", ["get", "kind"], ["literal", ["knot", "mine", "picked"]]], paint: { "circle-radius": ["match", ["get", "kind"], "knot", 7, "mine", 9, 13], "circle-color": ["match", ["get", "kind"], "knot", "#fff", "mine", "#1757ac", "#f2b632"], "circle-stroke-color": ["match", ["get", "kind"], "knot", "#1757ac", "mine", "#fff", "#16212e"], "circle-stroke-width": 2.5 } },
 ];
 
 export interface ChartSource {

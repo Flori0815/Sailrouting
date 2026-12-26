@@ -45,7 +45,8 @@ fn main() {
     }
     for brief in [false, true, true] {
         let t = Instant::now();
-        let r = route::Request { points: points.clone(), departure: start + 3600.0 * hours, settings: Default::default(), zones: vec![], brief };
+        let r =
+            route::Request { fixed: false, at_sea: false, points: points.clone(), departure: start + 3600.0 * hours, settings: Default::default(), zones: vec![], brief };
         match router.plan(&r) {
             Err(e) => println!("{e} ({:.2} s)", t.elapsed().as_secs_f64()),
             Ok(p) => {

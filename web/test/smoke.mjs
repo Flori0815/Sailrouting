@@ -157,10 +157,144 @@ async function desktop() {
   await context.close();
 }
 
+/** Linie auf der Karte finden: Dort wird der Zeiger zur Hand */
+async function online(page, from = 0.4) {
+  const box = await page.locator("#map").boundingBox();
+  for (let x = box.x + box.width * from; x < box.x + box.width * 0.75; x += 13)
+    for (let y = box.y + 80; y < box.y + box.height - 20; y += 9) {
+      await page.mouse.move(x, y);
+      if (await page.evaluate(() => document.querySelector("canvas.maplibregl-canvas").style.cursor === "grab")) return [x, y];
+    }
+  assert.fail("Keine Linie gefunden");
+}
+const memory = (page) => page.evaluate(() => JSON.parse(localStorage["sailrouting-obrigado"] ?? "{\"course\":null}"));
+
+/** Route anpassen: ziehen, Rückgängig, Orte, zurück zum Wetterweg. Gesucht wird dabei nicht neu */
+async function shaped() {
+  const { page, errors, context } = await open({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: shots ? 2 : 1 });
+  const total = () => page.textContent("#result strong");
+  const weather = await total();
+  await page.click("#result >> text=Route anpassen");
+  const [x, y] = await online(page);
+  await picture(page, "anpassen");
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 12, { steps: 3 });
+  await page.mouse.move(x, y + 45, { steps: 8 });
+  await page.waitForFunction(() => /Ankunft .* zum Wetterweg|Führt über/.test(document.querySelector("#shape p").textContent), null, { timeout: 10_000 });
+  assert.equal((await memory(page)).course, null, "Beim Ziehen gilt noch nichts");
+  await picture(page, "anpassen-ziehen");
+  await page.mouse.up();
+  await page.waitForSelector("#course h2");
+  await page.waitForFunction((t) => document.querySelector("#result strong")?.textContent !== t, weather);
+  const [first, longer] = [await memory(page), await total()];
+  assert.equal(first.course.points.filter((p) => p.mine).length, 1);
+  assert.match(await page.textContent("#course .facts"), /^\+.*, \+.* sm zum Wetterweg$/);
+
+  // Escape bricht ein Ziehen ab, danach ist alles wie vorher
+  await page.mouse.move(x, y + 45);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 100, { steps: 5 });
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  assert.deepEqual((await memory(page)).course, first.course);
+
+  // Rückgängig und Wiederholen
+  await page.click("#undo");
+  await page.waitForFunction((t) => document.querySelector("#result strong")?.textContent === t, weather, { timeout: 60_000 });
+  await page.click("#redo");
+  await page.waitForFunction((t) => document.querySelector("#result strong")?.textContent === t, longer);
+
+  // Punkt antippen und als Ort merken: Der Name steht dann überall
+  await page.mouse.click(x, y + 45);
+  await page.click(".menu >> text=Ort merken");
+  await page.fill(".menu input", "Tonne <5>");
+  await picture(page, "anpassen-punkt");
+  await page.keyboard.press("Enter");
+  await page.waitForSelector(".place >> text=Tonne <5>");
+  assert.match(await page.textContent("#course .knots"), /\d\d:\d\d · Tonne <5>/);
+  await page.click("#shaped");
+  assert.equal(await page.locator("#shape").isVisible(), false);
+
+  // Andere Abfahrt, dieselbe Linie
+  const when = await page.inputValue("#departure");
+  await page.fill("#departure", new Date(Date.parse(`${when}Z`) + 3 * 3_600_000).toISOString().slice(0, 16));
+  await page.locator("#departure").blur();
+  await page.waitForFunction(() => document.querySelector("#course")?.textContent.includes("stammt vom Wetterweg"));
+  assert.deepEqual((await memory(page)).course.points, first.course.points);
+  await page.click("#rail [data-go=brief]");
+  assert.match(await page.textContent("#brief"), /von euch angepasst.*Tonne <5>/s);
+
+  // Speichern, zurück zum Wetterweg, laden
+  await page.click("#rail [data-go=plan]");
+  await page.locator("#saved-box summary").click();
+  await page.fill("#save-name", "Außen herum");
+  await page.click("#save");
+  await page.locator("#saved", { hasText: "angepasst" }).waitFor();
+  await page.click("#course >> text=Zurück zum Wetterweg");
+  await page.waitForSelector("#course", { state: "hidden" });
+  await page.waitForFunction(() => document.querySelector("#result strong"), null, { timeout: 60_000 });
+  await page.click("#saved >> text=Außen herum");
+  await page.waitForSelector("#course h2");
+  assert.deepEqual((await memory(page)).course.points, first.course.points);
+
+  // Ort als Ziel, umbenennen, löschen und zurückholen
+  await page.locator(".place").click();
+  await page.click(".menu >> text=Hierhin");
+  await page.waitForFunction(() => document.querySelectorAll("#points select")[1].selectedOptions[0].textContent === "Tonne <5>");
+  assert.equal((await memory(page)).course, null);
+  await page.locator("#places-box summary").click();
+  await page.locator("#places li button").last().click();
+  assert.equal(await page.locator(".place").count(), 0);
+  await page.click("#toast >> text=Rückgängig");
+  await page.waitForSelector(".place");
+
+  // Rechtsklick auf die Karte: hier entlang
+  await page.waitForFunction(() => document.querySelector("#result strong"), null, { timeout: 60_000 });
+  const map = await page.locator("#map").boundingBox();
+  await page.mouse.click(map.x + 0.4 * map.width, map.y + 0.7 * map.height, { button: "right" });
+  await page.click(".menu >> text=Hier entlang");
+  await page.waitForSelector("#course h2");
+  assert.ok(await page.locator("#shape").isVisible());
+  // Punkt löschen
+  await page.locator("#course .knots button").first().click();
+  await page.click(".menu >> text=Punkt löschen");
+  await page.waitForFunction(() => !document.querySelector("#course .knots li"));
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
 async function phone() {
   const { page, errors, context } = await open(devices["Pixel 7"]);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "Seite ist zu breit");
   await picture(page, "handy");
+  // Mit dem Finger: anpassen, Linie ziehen; lange drücken öffnet das Menü
+  await page.locator("#result >> text=Route anpassen").tap();
+  await page.waitForFunction(() => scrollY === 0);
+  const finger = await context.newCDPSession(page);
+  const touch = (type, ...touchPoints) => finger.send("Input.dispatchTouchEvent", { type, touchPoints });
+  const map = await page.locator("#map").boundingBox();
+  const [x, y] = await online(page);
+  await touch("touchStart", { x, y });
+  for (let i = 1; i <= 6; i++) await touch("touchMove", { x, y: y + 10 * i });
+  await touch("touchEnd");
+  await page.waitForSelector("#course h2", { state: "attached" });
+  assert.equal((await memory(page)).course.points.filter((p) => p.mine).length, 1);
+  await picture(page, "handy-anpassen");
+  // Ein zweiter Finger heißt zoomen, nicht ziehen
+  const before = JSON.stringify((await memory(page)).course);
+  await touch("touchStart", { x, y: y + 60 });
+  await touch("touchMove", { x, y: y + 80 });
+  await touch("touchStart", { x, y: y + 80 }, { x: x + 80, y: y + 80 });
+  await touch("touchEnd");
+  assert.equal(JSON.stringify((await memory(page)).course), before);
+  await page.locator("#shaped").tap();
+  await touch("touchStart", { x: map.x + 70, y: map.y + map.height - 50 });
+  await page.waitForSelector(".menu");
+  await touch("touchEnd");
+  await page.waitForTimeout(300);
+  assert.ok(await page.locator(".menu >> text=Hierhin").isVisible(), "Das Menü bleibt nach dem Loslassen offen");
+  await page.locator(".maplibregl-popup-close-button").tap();
   for (const view of ["brief", "setup", "plan"]) {
     await page.click(`#rail [data-go=${view}]`);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${view} ist zu breit`);
@@ -201,7 +335,7 @@ async function linked() {
 }
 
 try {
-  await Promise.all([desktop(), phone(), linked()]);
+  await Promise.all([desktop(), phone(), linked(), shaped()]);
   console.log("Seite in Ordnung");
 } finally {
   await browser.close();

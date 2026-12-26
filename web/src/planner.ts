@@ -2,14 +2,17 @@
 import { simButton, simLink } from "./sim.ts";
 import type { Marker } from "maplibre-gl";
 import { Client } from "./client.ts";
-import { $, attempt, button as knob, field, make } from "./dom.ts";
+import { belongs, coordinate, fromPlan, History, insert, kept, passing, type Course, type Knot } from "./course.ts";
+import { $, attempt, button, field, make, toast } from "./dom.ts";
 import { expert } from "./expert.ts";
 import type { Glyphs, Kind } from "./glyphs.ts";
-import { HARBOURS, nameOf } from "./harbours.ts";
+import { HARBOURS } from "./harbours.ts";
 import { area, dot, line, marker, spot, type Feature, type Sheet } from "./map.ts";
 import { at, bearing, dayOf, DEFAULTS, departures, duration, gpx, GROUPS, legs, moment, number, oneOff, onDay, SAILS, type Leg } from "./plan.ts";
 import type { Bench } from "./pilot.ts";
-import { judge, VERDICTS, type Trip } from "./trip.ts";
+import { nameAt, places, show as bubble, shut, startPlaces } from "./places.ts";
+import { startShaping } from "./shape.ts";
+import { blocked, judge, VERDICTS, type Trip } from "./trip.ts";
 import { along } from "./report.ts";
 import { KINDS, SCENARIO, surprise, type Play, type Scenario } from "./weather.ts";
 import { LocalStore, newId, type SavedRoute, type Store } from "./sync.ts";
@@ -20,6 +23,10 @@ interface Route {
   zones: Pos[][];
 }
 interface Memory extends Route {
+  /** Geänderte Linie; ohne sie gilt der Wetterweg */
+  course: Course | null;
+  /** Von unterwegs geplant: Der Start ist der Ort des Boots, die Route heißt wie die laufende */
+  under: string | null;
   settings: Settings;
   scenario: Scenario;
 }
@@ -27,7 +34,7 @@ interface Memory extends Route {
 const STORE = "sailrouting-obrigado";
 const START: Pos[] = [{ lat: 54.391, lon: 10.194 }, { lat: 54.19, lon: 12.085 }];
 const store: Memory = (() => {
-  const fresh = { points: START, zones: [], settings: DEFAULTS, scenario: SCENARIO };
+  const fresh = { points: START, zones: [], course: null, under: null, settings: DEFAULTS, scenario: SCENARIO };
   try {
     const old = JSON.parse(localStorage.getItem(STORE) ?? "{}");
     return { ...fresh, ...old, scenario: { ...SCENARIO, ...old.scenario }, settings: { ...DEFAULTS, ...old.settings, limits: { ...DEFAULTS.limits, ...old.settings?.limits } } };
@@ -58,7 +65,7 @@ export interface Host {
   /** Eigene Position, an Bord */
   here: () => Pos | null;
   /** Route zum Abfahren an den Plotter geben, nur an Bord */
-  drive: ((name: string, points: Pos[]) => Promise<void>) | null;
+  drive: ((name: string, points: Pos[], under: boolean) => Promise<void>) | null;
 }
 
 export function startPlanner({ sheet, client: real, glyphs, store: shelf, active, editing, changed: tell, onward, here, drive }: Host) {
@@ -99,6 +106,7 @@ function setMode(next: Mode) {
   $("hint").textContent = hint;
   $("hint").hidden = !hint;
   $("map").classList.toggle("picking", hint !== "");
+  if (next !== "none") setShape(false);
   drawFences();
 }
 
@@ -118,20 +126,20 @@ function drawFences() {
 }
 
 map.on("click", ({ lngLat }) => {
-  if (!editing()) return;
+  if (!editing() || shape.on) return;
   const p = { lat: lngLat.lat, lon: lngLat.lng };
   if (mode === "zone") {
     fence.push(p);
     drawFences();
   } else if (mode === "point" || store.points.length < 2) {
     store.points.splice(store.points.length < 2 ? store.points.length : -1, 0, p);
-    changed();
+    reroute();
     setMode("none");
   }
 });
 
 const degrees = (v: number, [plus, minus]: [string, string]) => `${Math.floor(Math.abs(v))}°${number((Math.abs(v) % 1) * 60, 1)}′ ${v < 0 ? minus : plus}`;
-const place = (p: Pos) => nameOf(p) ?? `${degrees(p.lat, ["N", "S"])} ${degrees(p.lon, ["O", "W"])}`;
+const place = (p: Pos) => nameAt(p) ?? `${degrees(p.lat, ["N", "S"])} ${degrees(p.lon, ["O", "W"])}`;
 const label = (i: number) => (i === 0 ? "S" : i === store.points.length - 1 ? "Z" : String(i));
 
 function drawPoints() {
@@ -142,14 +150,17 @@ function drawPoints() {
       const pin = marker(`<span class="pin">${label(i)}</span>`, { draggable: true }).setLngLat(spot(p));
       pin.on("dragend", () => {
         const { lat, lng } = pin.getLngLat();
-        store.points[i] = { lat, lon: lng };
-        changed();
+        const p = { lat, lon: lng };
+        if (store.course || shape.on) return commit(course().points.with(i ? -1 : 0, p));
+        if (!i) store.under = null;
+        store.points[i] = p;
+        reroute();
       });
-      if (active()) pin.addTo(map);
       pins.push(pin);
       const select = make("select", { ariaLabel: i === 0 ? "Start" : i === store.points.length - 1 ? "Ziel" : `Wegpunkt ${i}` });
-      const known = nameOf(p);
+      const known = nameAt(p);
       if (!known) select.append(new Option(`${degrees(p.lat, ["N", "S"])}  ${degrees(p.lon, ["O", "W"])}`, "", true, true));
+      if (places().length) select.append(make("optgroup", { label: "Eigene Orte" }, ...places().map((o) => new Option(o.name, `${o.lat},${o.lon}`, false, o.name === known))));
       for (const [group, list] of HARBOURS) {
         select.append(make("optgroup", { label: group }, ...list.map(([name, lat, lon]) => new Option(name, `${lat},${lon}`, false, name === known))));
       }
@@ -158,27 +169,32 @@ function drawPoints() {
         const own = here();
         if (select.value === "here" && !own) return drawPoints();
         const [lat, lon] = select.value === "here" ? [own!.lat, own!.lon] : select.value.split(",").map(Number);
+        if (!i) store.under = null;
         store.points[i] = { lat, lon };
-        changed();
+        reroute();
         overview();
       };
       const remove = make("button", { type: "button", textContent: "✕", ariaLabel: "Punkt entfernen" });
       remove.onclick = () => {
         store.points.splice(i, 1);
-        changed();
+        reroute();
         setMode("none");
       };
       const role = i === 0 ? "Von" : i === store.points.length - 1 ? "Nach" : "Über";
       return make("li", {}, make("span", {}, make("b", { textContent: label(i) }), role), select, ...(store.points.length > 2 ? [remove] : []));
     }),
   );
+  showPins();
 }
+/** An einer eigenen Linie stehen nur Start und Ziel als Nadel, dazwischen ihre Punkte */
+const showPins = () => pins.forEach((p, i) => (active() && ((!store.course && !shape.on) || i === 0 || i === pins.length - 1) ? p.addTo(map) : p.remove()));
 
 $("add").onclick = () => setMode(mode === "point" ? "none" : "point");
 $("zone").onclick = () => setMode(mode === "zone" ? "none" : "zone");
 $("turn").onclick = () => {
   store.points.reverse();
-  changed();
+  store.under = null;
+  reroute();
 };
 
 // Abfahrt
@@ -246,9 +262,13 @@ async function drawSaved() {
   $("saved").replaceChildren(
     ...list.map((r) => {
       const load = make("button", { type: "button", textContent: r.name });
+      if (r.course) load.append(make("small", { textContent: " angepasst" }));
       load.onclick = () => {
         store.points = structuredClone(r.points);
         store.zones = structuredClone(r.zones);
+        store.course = structuredClone(r.course ?? null);
+        store.under = null;
+        setShape(false);
         changed();
         setMode("none");
         overview();
@@ -262,24 +282,25 @@ async function drawSaved() {
     }),
   );
 }
-const routeName = () => [store.points[0], store.points.at(-1)!].map(place).join(" – ");
+const routeName = () => store.under ?? [store.points[0], store.points.at(-1)!].map(place).join(" – ");
 $("save").onclick = async () => {
   if (store.points.length < 2) return;
   const field = $<HTMLInputElement>("save-name");
-  if (!(await attempt(shelf().putRoute({ id: newId(), name: field.value.trim() || routeName(), points: store.points, zones: store.zones }), "Route gespeichert"))) return;
+  if (!(await attempt(shelf().putRoute({ id: newId(), name: field.value.trim() || routeName(), points: store.points, zones: store.zones, ...(store.course ? { course: store.course } : {}) }), "Route gespeichert"))) return;
   field.value = "";
   void drawSaved();
 };
 
 // Rechnen
 
-const request = (t: number, brief: boolean): Request => ({ points: store.points, departure: t, settings: store.settings, zones: store.zones, brief });
+const request = (t: number, brief: boolean): Request => ({ points: store.course?.points ?? store.points, fixed: store.course !== null, atSea: store.under !== null, departure: t, settings: store.settings, zones: store.zones, brief });
 let running = false;
 let again = false;
 let failure = "";
 const trip = (): Trip => ({
   name: store.points.length > 1 ? routeName() : "",
   points: store.points,
+  adjusted: store.course !== null,
   names: store.points.map(place),
   zones: store.zones.length,
   departure,
@@ -294,8 +315,31 @@ const trip = (): Trip => ({
   invented: play !== null,
 });
 let comparing = 0;
+/** Nach dem Rechnen gleich zum Ändern öffnen */
+let wanted = false;
 
+const stand = () => ({ points: store.points, zones: store.zones, course: store.course, under: store.under });
+const history = new History(stand());
 function changed() {
+  history.note(stand());
+  refresh();
+}
+/** Andere Punkte für die Suche: Eine geänderte Linie passt dann nicht mehr */
+function reroute() {
+  const had = store.course;
+  store.course = null;
+  setShape(false);
+  changed();
+  if (had) toast("Neuer Wetterweg, eure Anpassung ist weg.", "Rückgängig", () => travel(history.undo()));
+}
+function travel(to: ReturnType<typeof stand> | null) {
+  if (!to) return;
+  shut();
+  Object.assign(store, to);
+  drawFences();
+  refresh();
+}
+function refresh() {
   keep();
   drawPoints();
   comparing++;
@@ -315,8 +359,11 @@ async function calculate() {
   if (store.points.length < 2) return show(null);
   running = true;
   tell(trip());
-  $("result").hidden = false;
-  $("result").replaceChildren(make("p", { className: "facts", textContent: "Route wird berechnet …" }));
+  // Die eigene Linie ist sofort fertig, da flackerte es nur
+  if (!store.course || !plan) {
+    $("result").hidden = false;
+    $("result").replaceChildren(make("p", { className: "facts", textContent: "Route wird berechnet …" }));
+  }
   let next: Plan | null = null;
   let error = "";
   try {
@@ -333,10 +380,13 @@ async function calculate() {
 }
 
 function show(next: Plan | null, error = "") {
-  plan = next;
+  const before = plan && now > plan.departure ? now : 0;
+  plan = named(next);
+  fluid = null;
   failure = error;
   table = plan ? legs(plan) : [];
   drawResult(error);
+  drawCourse();
   drawTrack();
   drawTable();
   drawStrip();
@@ -344,14 +394,16 @@ function show(next: Plan | null, error = "") {
   const time = $<HTMLInputElement>("time");
   time.min = String(plan?.departure ?? departure);
   time.max = String(plan?.arrival ?? Math.max(departure + 3600, forecastEnd));
-  setTime(plan?.departure ?? departure);
+  setTime(store.course && plan && before > plan.departure && before < plan.arrival ? before : (plan?.departure ?? departure));
   tell(trip());
+  if (wanted) setShape(true);
+  wanted = false;
 }
 
 function drawResult(error: string) {
   const box = $("result");
   box.hidden = !plan && !error;
-  if (!plan) return box.replaceChildren(make("p", { className: "error", textContent: `${error}.` }));
+  if (!plan) return box.replaceChildren(make("p", { className: "error", textContent: `${error}.` }), ...(store.course ? [make("div", { className: "row" }, button("Zurück zum Wetterweg", reroute))] : []));
   const p = plan;
   const facts = [`${number(p.distance, 1)} sm`, p.tacks ? `${p.tacks} ${p.tacks === 1 ? "Wende" : "Wenden"}` : "", p.motorHours > 0.02 ? `${duration(p.motorHours * 3600)} Motor` : ""];
   const { level, reasons } = judge(trip(), Date.now() / 1000, play ? 0 : along(forecast?.reports ?? {}, p.samples.map((s) => s.pos)).warnings.length);
@@ -361,7 +413,7 @@ function drawResult(error: string) {
     make("p", { className: "facts" }, facts.filter(Boolean).join(" · "), make("br"), `Wind bis ${number(p.maxWind)} kn, Böen ${number(p.maxGust)} kn, Wellen bis ${number(p.maxHs, 1)} m`),
     make("div", { className: `verdict ${level}` }, make("b", { textContent: VERDICTS[level] }), ...reasons.slice(0, 2).map((t) => make("span", { textContent: t })), ...(reasons.length > 2 ? [make("span", { textContent: `Und ${reasons.length - 2} weitere Hinweise im Überblick.` })] : [])),
     ...(!expert() && custom() ? [make("p", { className: "hint custom", textContent: `Gerechnet mit ${custom()} aus dem Expertenmodus.` })] : []),
-    make("div", { className: "row" }, make("button", { type: "button", className: "main", textContent: "Alles auf einen Blick", onclick: onward }), ...(drive && !play ? [go] : [])),
+    make("div", { className: "row" }, make("button", { type: "button", className: "main", textContent: "Alles auf einen Blick", onclick: onward }), button(shape.on ? "Fertig" : "Route anpassen", () => setShape(!shape.on)), ...(drive && !play ? [go] : [])),
   );
 }
 
@@ -369,6 +421,7 @@ function drawResult(error: string) {
 const custom = () => [JSON.stringify(store.settings) !== JSON.stringify(DEFAULTS) ? "euren Grenzen" : "", store.zones.length ? (store.zones.length === 1 ? "einer Sperrfläche" : `${store.zones.length} Sperrflächen`) : ""].filter(Boolean).join(" und ");
 /** Nach dem Umschalten des Expertenmodus: Ohne ihn darf nichts anbleiben, was man nicht mehr abschalten kann */
 function simplify() {
+  drawCourse();
   if (!expert()) {
     if (mode !== "none") setMode("none");
     layer = "wind";
@@ -381,7 +434,7 @@ function simplify() {
   setTime(now);
 }
 
-const ride = () => attempt(drive!(routeName(), [...table.map((l) => l.from), goal()]));
+const ride = () => attempt(drive!(routeName(), store.course?.points ?? [...table.map((l) => l.from), goal()], store.under !== null));
 function download() {
   if (!plan) return;
   const url = URL.createObjectURL(new Blob([gpx(plan, goal(), routeName() + (play ? " (erfundenes Wetter)" : ""))], { type: "application/gpx+xml" }));
@@ -391,28 +444,32 @@ function download() {
 
 /** Letzter Punkt der gerechneten Route; er kann neben dem gesetzten Ziel liegen */
 function goal(): Pos {
-  const s = plan!.samples.at(-1)!;
-  const d = (s.sog * (plan!.arrival - s.time)) / 3600 / 60;
-  const a = (s.cog * Math.PI) / 180;
-  return { lat: s.pos.lat + d * Math.cos(a), lon: s.pos.lon + (d * Math.sin(a)) / Math.cos((s.pos.lat * Math.PI) / 180) };
+  return plan!.path.at(-1)!;
 }
 
 function drawTrack() {
-  const on = plan && active() ? plan : null;
+  const on = active() ? (fluid ?? plan) : null;
+  const table = on ? legs(on) : [];
   boat.remove();
   sheet.set("rings", on && expert() ? on.isochrones.flatMap(([, lines]) => lines.map((l) => line(l))) : []);
   const features: Feature[] = [];
   if (on) {
-    const all = [...on.samples.map((s) => s.pos), goal()];
+    const all = [...on.samples.map((s) => s.pos), on.path.at(-1)!];
     table.forEach((l, i) => {
       features.push(line(all.slice(l.first, (table[i + 1]?.first ?? all.length - 1) + 1), { kind: "leg", color: GROUPS[SAILS[l.sail].group].color, start: l.start }));
-      if (i) features.push(dot(l.from, { kind: "node" }));
+      // Beim Anpassen sähen Segelwechsel aus wie Punkte zum Ziehen
+      if (i && !shape.on) features.push(dot(l.from, { kind: "node" }));
     });
+    for (const [from, to] of blocked(on)) {
+      const [a, b] = [on.samples.findIndex((s) => s.time === from), on.samples.findIndex((s) => s.time === to)];
+      features.push(line(all.slice(a, (b < 0 ? all.length - 1 : b) + 1), { kind: "bad" }));
+    }
     boat.setLngLat(spot(on.samples[0].pos)).addTo(map);
   }
   sheet.set("voyage", features);
+  shape.draw();
 }
-map.on("click", "voyage-case", (e) => active() && mode === "none" && e.features?.[0] && setTime(e.features[0].properties.start));
+map.on("click", "voyage-case", (e) => active() && mode === "none" && !shape.on && e.features?.[0] && setTime(e.features[0].properties.start));
 
 function drawTable() {
   const box = $("table");
@@ -622,6 +679,174 @@ $("compare-go").onclick = async () => {
   if (!rows.length) list.replaceChildren(make("li", { className: "error", textContent: failure || `Wind, Wellen und Strom liegen gemeinsam nur bis ${onDay(dataEnd)} vor. Das reicht nicht bis zur Ankunft.` }));
 };
 
+// Route anpassen: Die Linie gehört der Crew, gerechnet werden nur ihre Abschnitte
+
+/** Namen für Schläge, GPX und Überblick */
+const named = (p: Plan | null) => p && (store.course ? { ...p, knots: store.course.points.map((k) => ({ ...k, name: k.name ?? nameAt(k) })) } : p);
+const key = () => JSON.stringify([store.settings, store.zones, store.under, forecast?.made, play]);
+/** Stand während des Ziehens */
+let fluid: Plan | null = null;
+let trying: Knot[] | null = null;
+let trial = false;
+
+async function preview(points: Knot[] | null) {
+  trying = points;
+  if (!points) {
+    fluid = null;
+    drawTrack();
+    return drawBar();
+  }
+  if (trial) return;
+  trial = true;
+  for (let done: Knot[] | null = null; trying && trying !== done; ) {
+    done = trying;
+    const p = await client.plan({ ...request(departure, false), points: done, fixed: true }).catch(() => null);
+    if (!trying) break;
+    fluid = p;
+    drawTrack();
+    drawBar();
+  }
+  trial = false;
+}
+
+function course(): Course {
+  return store.course ?? fromPlan(plan!, store.points.slice(1, -1), key());
+}
+function commit(points: Knot[]) {
+  trying = null;
+  const old = course();
+  store.course = { ...old, points };
+  const [a, b] = [points[0], points.at(-1)!];
+  if (a !== old.points[0]) {
+    store.points[0] = { lat: a.lat, lon: a.lon };
+    store.under = null;
+  }
+  if (b !== old.points.at(-1)) store.points[store.points.length - 1] = { lat: b.lat, lon: b.lon };
+  changed();
+}
+/** „Hier entlang“: in die Strecke, die am wenigsten Umweg macht */
+function through(p: Pos) {
+  const { points } = course();
+  commit(insert(points, belongs(points, p), { lat: p.lat, lon: p.lon, mine: true }));
+  if (!shape.on) setShape(true);
+}
+
+const signed = (v: number, text: string) => (v < 0 ? `−${text}` : `+${text}`);
+/** Was die Änderung kostet, wenn der Vergleich noch stimmt */
+function cost(p: Plan): string {
+  const base = store.course?.base ?? (plan && !store.course ? course().base : null);
+  if (!base || base.departure !== p.departure || base.key !== key()) return "";
+  const [t, d] = [p.arrival - base.arrival, p.distance - base.distance];
+  if (Math.abs(t) < 30 && Math.abs(d) < 0.05) return "So schnell wie der Wetterweg";
+  return `${signed(t, duration(Math.abs(t)))}, ${signed(d, `${number(Math.abs(d), 1)} sm`)} zum Wetterweg`;
+}
+function drawBar() {
+  $("shape").hidden = !shape.on;
+  if (!shape.on) return;
+  const p = fluid ?? plan;
+  const hint = $("shape").querySelector("p")!;
+  const bad = p && blocked(p).length > 0;
+  hint.classList.toggle("bad", !!bad);
+  hint.replaceChildren(
+    ...(bad ? [`Führt über Land oder Flach${store.zones.length ? " oder durch eine Sperrfläche" : ""}`] : p && (fluid || store.course) ? [make("b", { textContent: `Ankunft ${at(p.arrival)}` }), ` ${cost(p)}`] : ["Zum Ausweichen die Linie ziehen"]),
+  );
+  $<HTMLButtonElement>("undo").disabled = !history.back;
+  $<HTMLButtonElement>("redo").disabled = !history.forth;
+}
+function drawCourse() {
+  drawBar();
+  const box = $("course");
+  const c = store.course;
+  box.hidden = !c;
+  $("compare-line").hidden = !c;
+  if (!c) return;
+  const times = plan ? passing(plan, c.points) : [];
+  const rows = c.points.map((p, i) => ({ p, i })).filter(({ p, i }) => i && i < c.points.length - 1 && (p.mine || expert()));
+  const stale = c.base && c.base.departure !== departure;
+  box.replaceChildren(
+    make("h2", { id: "h-course", textContent: "Von euch angepasst" }),
+    ...(plan && cost(plan) ? [make("p", { className: "facts", textContent: cost(plan) })] : []),
+    ...(stale ? [make("p", { className: "hint", textContent: `Die Linie stammt vom Wetterweg für ${onDay(c.base!.departure)}. Bei anderem Wind passt vielleicht ein neuer besser.` })] : []),
+    make("ol", { className: "knots" }, ...rows.map(({ p, i }) => make("li", {}, button([times[i] ? at(times[i]!) : "", nameAt(p) ?? (p.mine ? "Euer Punkt" : "Wetterweg"), expert() && !nameAt(p) ? place(p) : ""].filter(Boolean).join(" · "), () => (setShape(true), map.easeTo({ center: spot(p) }), pick(i))), button("✕", () => remove(i), { ariaLabel: "Punkt entfernen" })))),
+    make("div", { className: "row" }, button("Zurück zum Wetterweg", reroute), ...(rows.some(({ p }) => p.mine) ? [button("Wetterweg durch eure Punkte", anew)] : [])),
+  );
+}
+function remove(i: number) {
+  shut();
+  commit(course().points.toSpliced(i, 1));
+}
+/** Neue Suche, aber durch die eigenen Punkte */
+function anew() {
+  store.points = kept(store.course!.points);
+  reroute();
+}
+
+/** Punkt angetippt: was man mit ihm machen kann */
+function pick(i: number) {
+  const { points } = course();
+  const p = points[i];
+  const time = plan && passing(plan, points)[i];
+  const input = (value: number, axis: [string, string], limit: number, put: (v: number) => Pos) => {
+    const e = make("input", { type: "text", value: degrees(value, axis), ariaLabel: limit === 90 ? "Breite" : "Länge" });
+    e.onchange = () => {
+      const v = coordinate(e.value, limit);
+      if (v === null) return toast("So geht es: 54°23,4′ N oder 54,39");
+      shut();
+      commit(course().points.with(i, { ...put(v), mine: true }));
+    };
+    return e;
+  };
+  shape.pick(i);
+  bubble(sheet, p, make("div", { className: "menu" },
+    make("b", { textContent: nameAt(p) ?? "Wegpunkt" }),
+    make("small", { textContent: `${time ? `Hier um ${at(time)}. ` : ""}Zum Verschieben ziehen.` }),
+    ...(expert() ? [input(p.lat, ["N", "S"], 90, (lat) => ({ lat, lon: p.lon })), input(p.lon, ["O", "W"], 180, (lon) => ({ lat: p.lat, lon }))] : []),
+    button("Punkt löschen", () => remove(i)),
+    ...(nameAt(p) ? [] : [spots.remember(p)]),
+  ), () => shape.pick(-1));
+}
+
+const shape = startShaping(sheet, { points: () => store.course?.points ?? (plan && !running ? course().points : []), preview: (p) => (shut(), void preview(p)), commit, select: pick });
+function setShape(on: boolean) {
+  if (on === shape.on || (on && !plan)) return;
+  if (on && mode !== "none") setMode("none");
+  shape.toggle(on);
+  // Am Handy liegt die Karte über dem Plan
+  if (on) scrollTo({ top: 0 });
+  shut();
+  showPins();
+  drawTrack();
+  drawBar();
+  if (plan) drawResult("");
+}
+$("undo").onclick = () => travel(history.undo());
+$("redo").onclick = () => travel(history.redo());
+$("shaped").onclick = () => setShape(false);
+
+// Eigene Orte und das Menü an einer Stelle der Karte
+
+function setEnd(i: 0 | 1, p: Pos) {
+  const { points } = store;
+  const q = { lat: p.lat, lon: p.lon };
+  if (!i) store.under = null;
+  if (points.length <= i) points.push(q);
+  else points[i ? points.length - 1 : 0] = q;
+  reroute();
+  setMode("none");
+}
+const spots = startPlaces(
+  {
+    sheet,
+    shelf,
+    active,
+    open: () => editing() && mode === "none" && !shape.held,
+    uses: (p) => [...(plan && !running ? [["Hier entlang", () => through(p)] as [string, () => void]] : []), ["Hier starten", () => setEnd(0, p)], ["Hierhin", () => setEnd(1, p)]],
+    changed: () => (drawPoints(), drawCourse()),
+    text: (p) => `${degrees(p.lat, ["N", "S"])} ${degrees(p.lon, ["O", "W"])}`,
+  },
+  $("places"),
+);
+
 // Start
 
 drawPoints();
@@ -712,7 +937,7 @@ function drawPlay() {
     apply();
   };
   $("play").replaceChildren(
-    make("div", { className: "row" }, play ? knob("Zurück zur echten Vorhersage", () => pretend(false), { className: "main" }) : knob("Erfundenes Wetter einschalten", () => pretend(true), { className: "main" }), knob("Überrasch mich", () => ((store.scenario = surprise()), keep(), pretend(true)))),
+    make("div", { className: "row" }, play ? button("Zurück zur echten Vorhersage", () => pretend(false), { className: "main" }) : button("Erfundenes Wetter einschalten", () => pretend(true), { className: "main" }), button("Überrasch mich", () => ((store.scenario = surprise()), keep(), pretend(true)))),
     field("Wetterlage", "", kind),
     value(s.kind === "low" ? "Stärkster Wind, kn" : "Wind, kn", "wind", 0, 45, 1, "Polare gilt von 3 bis 35 kn"),
     ...(s.kind === "low" ? [value("Kern zieht vorbei, sm", "offset", -300, 300, 10, "Vom Start aus; Norden positiv, Süden negativ")] : [value("aus, Grad", "from", 0, 360, 5)]),
@@ -732,7 +957,7 @@ const bench: Omit<Bench, "propose" | "now"> = {
   trip,
   here,
   field: (p, t) => client.field(p, t),
-  plan: (points, t, brief) => client.plan({ ...request(t, brief), points }),
+  plan: (points, t, brief) => client.plan({ ...request(t, brief), points, fixed: false, atSea: false }),
 };
 
 return {
@@ -749,16 +974,34 @@ return {
     store.points = points.map(({ lat, lon }) => ({ lat, lon }));
     departure = t;
     when.value = local(t);
+    store.under = null;
+    reroute();
+    overview();
+  },
+  /** Die laufende Route von hier aus ändern */
+  adjust(name: string, rest: Pos[]) {
+    const own = here();
+    if (!own || !rest.length) return toast("Ohne eigene Position geht das nicht");
+    const points = [own, ...rest].map(({ lat, lon }) => ({ lat, lon }));
+    store.points = [points[0], points.at(-1)!];
+    store.course = { points, base: null };
+    store.under = name;
+    departure = Math.floor(Date.now() / 60_000) * 60;
+    when.value = local(departure);
     changed();
     overview();
+    wanted = true;
   },
   field: (p: Float64Array, t: number) => client.field(p, t),
   settings: () => store.settings,
-  refresh: drawSaved,
+  refresh: () => Promise.all([drawSaved(), spots.refresh()]),
   /** Beim Wechsel der Ansicht: eigene Zeichnung zeigen oder wegräumen */
   toggle(on: boolean, edit = on) {
     if (!edit) setMode("none");
-    pins.forEach((p) => (on ? p.addTo(map) : p.remove()));
+    if (!edit) setShape(false);
+    shut();
+    showPins();
+    spots.draw();
     drawTrack();
     if (on) {
       drawFences();
@@ -784,5 +1027,9 @@ export async function adopt(to: Store) {
   for (const r of await from.routes()) {
     await to.putRoute(r);
     await from.dropRoute(r.id);
+  }
+  for (const p of await from.places()) {
+    await to.putPlace(p);
+    await from.dropPlace(p.id);
   }
 }

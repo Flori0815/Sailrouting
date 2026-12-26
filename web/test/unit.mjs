@@ -8,7 +8,8 @@ import { places, run, stamp } from "../src/pilot.ts";
 import { fromLink, toLink } from "../src/link.ts";
 import { digest, origins } from "../src/origins.ts";
 import { along, areas, passages } from "../src/report.ts";
-import { judge, nights, refuges, sun } from "../src/trip.ts";
+import { blocked, judge, nights, refuges, sun } from "../src/trip.ts";
+import { belongs, coordinate, fromPlan, History, hit, insert, kept, passing } from "../src/course.ts";
 
 const sample = (over) => ({ pos: { lat: 54, lon: 10 }, time: 0, turn: true, sail: "voll", wind: 10, gust: 14, twa: 45, heading: 90, sog: 6, hs: 0.5, ...over });
 const plan = {
@@ -260,4 +261,57 @@ test("Eine Abfahrt ohne Route beendet den Vergleich nicht", () => {
     assert.ok(source.includes(text), text);
     assert.equal(oneOff(text), single, text);
   }
+});
+
+test("Eigene Linie: treffen, einfügen, einordnen", () => {
+  const p = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }];
+  assert.deepEqual(hit(p, { x: 95, y: 8 }, 14), { knot: 1 });
+  assert.deepEqual(hit(p, { x: 50, y: 8 }, 14), { edge: 0 });
+  assert.deepEqual(hit(p, { x: 92, y: 50 }, 14), { edge: 1 });
+  assert.equal(hit(p, { x: 50, y: 50 }, 14), null);
+  const line = [{ lat: 54, lon: 10 }, { lat: 54, lon: 11 }, { lat: 55, lon: 11 }];
+  assert.equal(belongs(line, { lat: 54.1, lon: 10.5 }), 0);
+  assert.equal(belongs(line, { lat: 54.5, lon: 11.2 }), 1);
+  assert.deepEqual(insert(line, 0, { lat: 54.1, lon: 10.5 }).map((q) => q.lat), [54, 54.1, 54, 55]);
+});
+
+test("Vom Wetterweg zur eigenen Linie und zurück zur Suche", () => {
+  const path = [{ lat: 54, lon: 10 }, { lat: 54.2, lon: 10.4 }, { lat: 54.3, lon: 10.6 }, { lat: 54.5, lon: 11 }];
+  const c = fromPlan({ path, departure: 0, arrival: 3600, distance: 6 }, [path[0], { lat: 54.3001, lon: 10.6, name: "Tonne" }, path[3]], "k");
+  assert.deepEqual(c.points.map((p) => !!p.mine), [false, false, true, false]);
+  assert.deepEqual(kept(c.points), [path[0], { ...path[2], name: "Tonne" }, path[3]]);
+});
+
+test("Rückgängig und Wiederholen", () => {
+  const h = new History({ a: 1 });
+  assert.equal(h.note({ a: 1 }), false);
+  h.note({ a: 2 });
+  h.note({ a: 3 });
+  assert.deepEqual([h.undo(), h.undo(), h.undo()], [{ a: 2 }, { a: 1 }, null]);
+  assert.deepEqual(h.redo(), { a: 2 });
+  h.note({ a: 9 });
+  assert.equal(h.forth, false);
+  assert.deepEqual(h.undo(), { a: 2 });
+});
+
+test("Koordinaten, wie man sie abliest", () => {
+  const near = (t, v) => assert.ok(Math.abs(coordinate(t, 90) - v) < 1e-6, `${t}: ${coordinate(t, 90)}`);
+  near("54°23,4′ N", 54.39);
+  near("54 23.4", 54.39);
+  near("54,39", 54.39);
+  near(`10° 11' 38" E`, 10.193889);
+  near("10° 11,5′ W", -10.191667);
+  for (const bad of ["", "Kiel", "54 75", "99", "54.5 20", "1 2 3 4"]) assert.equal(coordinate(bad, 90), null, bad);
+});
+
+test("Eigene Punkte bleiben als Schläge erhalten, Hindernisse werden genannt", () => {
+  const at = (lat, time, over = {}) => sample({ pos: { lat, lon: 10 }, time, turn: false, flags: 0, ...over });
+  // Der Router gibt Koordinaten manchmal um die letzte Stelle verschoben zurück
+  assert.notEqual(54.1 + 7.2e-15, 54.1);
+  const samples = [at(54, 0, { knot: true }), at(54.05, 600, { flags: 1 }), at(54.1, 1200, { knot: true, flags: 1 }), at(54.15, 1800), at(54.2, 2400, { flags: 1 })];
+  const p = { ...plan, arrival: 3000, samples, knots: [{ lat: 54, lon: 10 }, { lat: 54.1 + 7.2e-15, lon: 10, name: "Tonne 5" }, { lat: 54.3, lon: 10 }] };
+  assert.deepEqual(legs(p).map((l) => l.action), ["Ablegen", "Kursänderung bei Tonne 5"]);
+  assert.deepEqual(legs({ ...p, knots: undefined }).length, 1);
+  assert.deepEqual(passing(p, p.knots), [0, 1200, 3000]);
+  assert.deepEqual(blocked(p), [[600, 1800], [2400, 3000]]);
 });

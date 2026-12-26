@@ -536,8 +536,10 @@ pub fn routes(app: Arc<App>) -> Router {
         .route("/api/log/{day}", get(|With(a): Shared, Url(day): Url<String>| async move { Json(a.book().day(&day)) }))
         .route("/api/log/{day}/{id}", put(edit_log).delete(drop_log))
         .route("/api/templates", get(|With(a): Shared| async move { Json(a.logbook.templates()) }))
-        .route("/api/routes", get(|With(a): Shared| async move { Json(a.logbook.routes()) }))
-        .route("/api/routes/{id}", put(put_route).delete(drop_route))
+        .route("/api/routes", get(|With(a): Shared| async move { Json(a.logbook.saved("routes")) }))
+        .route("/api/routes/{id}", put(|a, id, v| put_saved("routes", a, id, v)).delete(|a, id| drop_saved("routes", a, id)))
+        .route("/api/places", get(|With(a): Shared| async move { Json(a.logbook.saved("places")) }))
+        .route("/api/places/{id}", put(|a, id, v| put_saved("places", a, id, v)).delete(|a, id| drop_saved("places", a, id)))
         .route("/charts/{name}/{z}/{x}/{y}", get(tile))
         .route("/forecast/{file}", get(forecast))
         .fallback_service(files)
@@ -711,14 +713,14 @@ async fn drop_log(With(app): Shared, Url((day, id)): Url<(String, String)>) -> A
     Ok(())
 }
 
-async fn put_route(With(app): Shared, Url(id): Url<String>, Json(r): Json<Value>) -> Answer<()> {
-    app.logbook.put_route(&id, Some(&r))?;
+async fn put_saved(kind: &'static str, With(app): Shared, Url(id): Url<String>, Json(v): Json<Value>) -> Answer<()> {
+    app.logbook.put_saved(kind, &id, Some(&v))?;
     app.want_sync.notify_one();
     Ok(())
 }
 
-async fn drop_route(With(app): Shared, Url(id): Url<String>) -> Answer<()> {
-    app.logbook.put_route(&id, None)?;
+async fn drop_saved(kind: &'static str, With(app): Shared, Url(id): Url<String>) -> Answer<()> {
+    app.logbook.put_saved(kind, &id, None)?;
     app.want_sync.notify_one();
     Ok(())
 }

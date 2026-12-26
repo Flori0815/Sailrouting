@@ -1,4 +1,5 @@
 /** Rechnen und Formatieren ohne Karte und Seite, geprüft in test/unit.mjs */
+import { same } from "./course.ts";
 import type { Plan, Pos, Sample, Settings } from "./types.ts";
 
 /** Voreinstellung der Grenzen; in der Oberfläche änderbar */
@@ -78,17 +79,18 @@ function action(before: Sample | undefined, now: Sample): string {
   return [turn, sail].filter(Boolean).join(", ") || "Kursänderung";
 }
 
-/** Schläge zum Abfahren: gleicher Bug, gleiche Segel, fast gleicher Kurs */
+/** Schläge zum Abfahren: gleicher Bug, gleiche Segel, fast gleicher Kurs. Eigene Punkte bleiben alle */
 export function legs(plan: Plan): Leg[] {
   const out: Leg[] = [];
   plan.samples.forEach((s, i) => {
     const next = plan.samples[i + 1]?.time ?? plan.arrival;
     const before = plan.samples[i - 1];
     const last = out.at(-1);
+    const own = s.knot ? plan.knots?.find((k) => same(k, s.pos)) : undefined;
     const what = action(before, s);
     const bend = last ? Math.abs(((s.heading - last.heading + 540) % 360) - 180) : 0;
-    if (!last || what !== "Kursänderung" || (s.turn && bend >= 8)) {
-      out.push({ first: i, from: s.pos, start: s.time, end: next, sail: s.sail, heading: s.heading, twa: s.twa, wind: [s.wind, s.wind], gust: s.gust, hs: s.hs, distance: 0, action: what });
+    if (!last || what !== "Kursänderung" || own || (s.turn && bend >= 8)) {
+      out.push({ first: i, from: s.pos, start: s.time, end: next, sail: s.sail, heading: s.heading, twa: s.twa, wind: [s.wind, s.wind], gust: s.gust, hs: s.hs, distance: 0, action: own?.name && last ? `${what} bei ${own.name}` : what });
     }
     const leg = out[out.length - 1];
     leg.end = next;

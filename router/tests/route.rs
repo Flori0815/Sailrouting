@@ -47,7 +47,11 @@ fn sail_only() -> Settings {
 }
 
 fn go(r: &mut Router, points: &[Pos], settings: Settings) -> Plan {
-    r.plan(&Request { points: points.to_vec(), departure: 0.0, settings, zones: vec![], brief: false }).unwrap()
+    r.plan(&Request { points: points.to_vec(), departure: 0.0, settings, zones: vec![], fixed: false, at_sea: false, brief: false }).unwrap()
+}
+
+fn along(r: &mut Router, points: &[Pos], settings: Settings) -> Plan {
+    r.plan(&Request { points: points.to_vec(), departure: 0.0, settings, zones: vec![], fixed: true, at_sea: false, brief: false }).unwrap()
 }
 
 /// Kürzeste Zeit bei gleichmäßigem Wind und Strom: Im mitbewegten Wasser rückt das Ziel um -c·T,
@@ -153,7 +157,8 @@ fn uses_a_wind_shift() {
 fn avoids_zones_and_reports_errors() {
     let zone = vec![pos(-1.0, -8.0), pos(1.0, -8.0), pos(1.0, 4.0), pos(-1.0, 4.0)];
     let mut r = router(&[(12.0, 0.0)], (0.0, 0.0), |x, y| x < -20.0 && y > 5.0 && !(x > -24.0 && y > 6.0 && y < 9.0));
-    let ask = |points: Vec<Pos>, departure: f64, zones: Vec<Vec<Pos>>| Request { points, departure, settings: sail_only(), zones, brief: true };
+    let ask =
+        |points: Vec<Pos>, departure: f64, zones: Vec<Vec<Pos>>| Request { points, departure, settings: sail_only(), zones, fixed: false, at_sea: false, brief: true };
     let free = r.plan(&ask(vec![pos(8.0, 0.0), pos(-8.0, 0.0)], 0.0, vec![])).unwrap();
     let around = r.plan(&ask(vec![pos(8.0, 0.0), pos(-8.0, 0.0)], 0.0, vec![zone])).unwrap();
     assert!(around.distance > free.distance + 1.0 && around.arrival > free.arrival);
@@ -173,7 +178,15 @@ fn never_overtaken() {
     let mut last = 0.0;
     for h in 0..12 {
         let plan = r
-            .plan(&Request { points: vec![pos(-15.0, -8.0), pos(15.0, 10.0)], departure: 3600.0 * h as f64, settings: sail_only(), zones: vec![], brief: true })
+            .plan(&Request {
+                points: vec![pos(-15.0, -8.0), pos(15.0, 10.0)],
+                departure: 3600.0 * h as f64,
+                settings: sail_only(),
+                zones: vec![],
+                fixed: false,
+                at_sea: false,
+                brief: true,
+            })
             .unwrap();
         assert!(plan.arrival > last - 180.0, "{h} h: {:.0} s früher", last - plan.arrival);
         last = plan.arrival;
@@ -201,4 +214,74 @@ fn beats_in_strong_wind() {
         assert!(short * 20 <= p.samples.len(), "{tws} kn: {short} von {} Stücken gerade gegenan", p.samples.len());
         assert!(p.tacks >= 1 && p.distance > 16.0 / 42f64.to_radians().cos() - 0.3, "{tws} kn: {} Wenden, {:.1} sm", p.tacks, p.distance);
     }
+}
+
+/// Wer am Vorschlag nichts ändert, bekommt dieselbe Fahrt, und ein Punkt mitten auf der Linie kostet nichts
+#[test]
+fn own_line_matches_the_search() {
+    let wall = |x: f64, y: f64| x.abs() < 0.3 && y > -20.0 && y < 6.0;
+    for wind in [(12.0, 0.0), (14.0, 270.0), (18.0, 90.0)] {
+        for set in [sail_only(), Settings::default()] {
+            let mut r = router(&[wind, (wind.0 + 4.0, wind.1 + 40.0), wind], (1.0, 60.0), wall);
+            let found = go(&mut r, &[pos(10.0, 0.0), pos(-10.0, 0.0)], set.clone());
+            let same = along(&mut r, &found.path, set.clone());
+            assert_eq!((same.arrival, same.distance, same.samples.len(), &same.path), (found.arrival, found.distance, found.samples.len(), &found.path));
+            assert_eq!(found.samples.iter().filter(|s| s.knot).count(), found.path.len() - 1);
+            let mut more = found.path.clone();
+            more.insert(1, more[0].lerp(more[1], 0.4));
+            let more = along(&mut r, &more, set.clone());
+            let off = more.arrival - found.arrival;
+            assert!(off.abs() < 90.0, "{wind:?}: {off:.0} s");
+        }
+    }
+}
+
+/// Ein Punkt neben der Linie: genau dort entlang, etwas länger, und davor bleibt alles, wie es war
+#[test]
+fn dodges_by_a_waypoint() {
+    let mut r = router(&[(12.0, 0.0)], (0.0, 0.0), |_, _| false);
+    let line = [pos(10.0, 0.0), pos(4.0, 0.0), pos(-10.0, 0.0)];
+    let before = along(&mut r, &line, sail_only());
+    let dodge = pos(-2.0, 1.0);
+    let after = along(&mut r, &[line[0], line[1], dodge, line[2]], sail_only());
+    let knots = |p: &Plan| p.samples.iter().filter(|s| s.knot).map(|s| (s.pos, s.time)).collect::<Vec<_>>();
+    assert_eq!(knots(&after)[..2], knots(&before)[..2]);
+    assert_eq!(knots(&after)[2].0, dodge);
+    let extra = 37f64.sqrt() + 65f64.sqrt() - 14.0;
+    assert!((after.distance - before.distance - extra).abs() < 0.03, "{}", after.distance - before.distance);
+    assert!(after.arrival > before.arrival);
+}
+
+/// Über ein Hindernis wird gewarnt statt verweigert, und gegenan gibt es kurze Schläge
+#[test]
+fn own_line_reports_trouble() {
+    let mut r = router(&[(12.0, 270.0)], (0.0, 0.0), |x, y| x.abs() < 0.3 && y.abs() < 6.0);
+    let plan = along(&mut r, &[pos(-10.0, 0.0), pos(10.0, 0.0)], sail_only());
+    let hit: Vec<f64> = plan.samples.iter().filter(|s| s.flags & BLOCKED != 0).map(|s| pos(0.0, 0.0).to(s.pos)[1]).collect();
+    assert!(!hit.is_empty() && hit.iter().all(|x| x.abs() < 1.0), "{hit:?}");
+    let around = along(&mut r, &[pos(-10.0, 0.0), pos(0.0, 7.0), pos(10.0, 0.0)], sail_only());
+    assert!(around.samples.iter().all(|s| s.flags & BLOCKED == 0 && !s.short));
+    let back = along(&mut r, &[pos(10.0, 8.0), pos(-10.0, 8.0)], sail_only());
+    assert!(back.samples.iter().all(|s| s.short) && back.notes.iter().any(|n| n.contains("kurzen Schlägen")));
+    // Sperrflächen gelten als Hindernis
+    let zone = vec![vec![pos(4.0, 7.0), pos(6.0, 7.0), pos(6.0, 9.0), pos(4.0, 9.0)]];
+    let shut = r
+        .plan(&Request { points: vec![pos(10.0, 8.0), pos(-10.0, 8.0)], departure: 0.0, settings: sail_only(), zones: zone, fixed: true, at_sea: false, brief: false })
+        .unwrap();
+    assert!(shut.samples.iter().any(|s| s.flags & BLOCKED != 0));
+    let twice = Request { points: vec![pos(1.0, 8.0); 2], departure: 0.0, settings: sail_only(), zones: vec![], fixed: true, at_sea: false, brief: false };
+    assert!(r.plan(&twice).unwrap_err().contains("aufeinander"));
+}
+
+/// Unterwegs liegt am Start kein Hafen: gesegelt wird sofort
+#[test]
+fn starts_at_sea() {
+    let mut r = router(&[(12.0, 0.0)], (0.0, 0.0), |_, _| false);
+    let set = Settings { harbour: 1.0, motor_speed: 8.0, ..sail_only() };
+    let mut first = |at_sea| {
+        let ask = Request { points: vec![pos(10.0, 0.0), pos(-10.0, 0.0)], departure: 0.0, settings: set.clone(), zones: vec![], fixed: true, at_sea, brief: false };
+        r.plan(&ask).unwrap().samples[0].sail.clone()
+    };
+    assert_eq!(first(false), "motor");
+    assert_ne!(first(true), "motor");
 }

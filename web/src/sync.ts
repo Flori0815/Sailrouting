@@ -3,6 +3,7 @@
  * spricht mit demselben privaten Repo über die Schnittstelle von GitHub. Ohne Zugang bleibt nur der
  * Speicher des Browsers, dort gibt es kein Logbuch.
  */
+import type { Course } from "./course.ts";
 import type { Pos } from "./types.ts";
 
 export interface Entry {
@@ -23,7 +24,14 @@ export interface SavedRoute {
   id: string;
   name: string;
   points: Pos[];
+  /** Eigene Linie der Crew, wenn sie den Wetterweg geändert hat */
+  course?: Course | null;
   zones: Pos[][];
+}
+/** Benannter Wegpunkt der Crew */
+export interface Place extends Pos {
+  id: string;
+  name: string;
 }
 export interface Ask {
   key: string;
@@ -51,6 +59,9 @@ export interface Store {
   routes(): Promise<SavedRoute[]>;
   putRoute(r: SavedRoute): Promise<void>;
   dropRoute(id: string): Promise<void>;
+  places(): Promise<Place[]>;
+  putPlace(p: Place): Promise<void>;
+  dropPlace(id: string): Promise<void>;
 }
 
 export const newId = () => crypto.getRandomValues(new Uint32Array(1))[0].toString(16).padStart(8, "0");
@@ -88,9 +99,13 @@ export class BoardStore implements Store {
   routes = () => api<SavedRoute[]>("routes");
   putRoute = (r: SavedRoute) => api<void>(`routes/${r.id}`, "PUT", r);
   dropRoute = (id: string) => api<void>(`routes/${id}`, "DELETE");
+  places = () => api<Place[]>("places");
+  putPlace = (p: Place) => api<void>(`places/${p.id}`, "PUT", p);
+  dropPlace = (id: string) => api<void>(`places/${id}`, "DELETE");
 }
 
 const LOCAL = "sailrouting-routes";
+const PLACES = "sailrouting-orte";
 export class LocalStore implements Store {
   hasLog = false;
   days = async () => [];
@@ -103,6 +118,10 @@ export class LocalStore implements Store {
   private keep = (list: SavedRoute[]) => localStorage.setItem(LOCAL, JSON.stringify(list));
   putRoute = async (r: SavedRoute) => this.keep([...(await this.routes()).filter((o) => o.id !== r.id), r]);
   dropRoute = async (id: string) => this.keep((await this.routes()).filter((o) => o.id !== id));
+  places = async (): Promise<Place[]> => JSON.parse(localStorage.getItem(PLACES) ?? "[]");
+  private hold = (list: Place[]) => localStorage.setItem(PLACES, JSON.stringify(list.sort((a, b) => a.name.localeCompare(b.name, "de"))));
+  putPlace = async (p: Place) => this.hold([...(await this.places()).filter((o) => o.id !== p.id), p]);
+  dropPlace = async (id: string) => this.hold((await this.places()).filter((o) => o.id !== id));
 }
 
 export interface Access {
@@ -175,9 +194,13 @@ export class GithubStore implements Store {
     const doc = new DOMParser().parseFromString(await this.read<string>(path), "application/xml");
     return [...doc.querySelectorAll("trkpt")].map((p) => ({ lat: Number(p.getAttribute("lat")), lon: Number(p.getAttribute("lon")) }));
   }
-  routes = async () => (await Promise.all((await this.under("routes/")).map((p) => this.read<SavedRoute>(p)))).sort((a, b) => a.name.localeCompare(b.name));
+  private named = async <T extends { name: string }>(folder: string) => (await Promise.all((await this.under(folder)).map((p) => this.read<T>(p)))).sort((a, b) => a.name.localeCompare(b.name, "de"));
+  routes = () => this.named<SavedRoute>("routes/");
   putRoute = (r: SavedRoute) => this.write(`routes/${r.id}.json`, r);
   dropRoute = (id: string) => this.write(`routes/${id}.json`, null);
+  places = () => this.named<Place>("places/");
+  putPlace = (p: Place) => this.write(`places/${p.id}.json`, p);
+  dropPlace = (id: string) => this.write(`places/${id}.json`, null);
 }
 
 const ACCESS = "sailrouting-zugang";

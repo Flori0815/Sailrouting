@@ -148,20 +148,21 @@ impl Logbook {
         own.unwrap_or_else(|| serde_json::from_str(include_str!("../templates.json")).expect("Vorlagen"))
     }
 
-    pub fn routes(&self) -> Vec<Value> {
-        let files = fs::read_dir(self.dir.join("routes")).into_iter().flatten().flatten();
+    /// Gespeicherte Routen (`routes`) oder eigene Orte (`places`), nach Namen
+    pub fn saved(&self, kind: &str) -> Vec<Value> {
+        let files = fs::read_dir(self.dir.join(kind)).into_iter().flatten().flatten();
         let mut list: Vec<Value> = files.filter_map(|f| serde_json::from_slice(&fs::read(f.path()).ok()?).ok()).collect();
         list.sort_by_key(|r| r["name"].as_str().unwrap_or("").to_lowercase());
         list
     }
 
-    pub fn put_route(&self, id: &str, route: Option<&Value>) -> io::Result<()> {
+    pub fn put_saved(&self, kind: &str, id: &str, value: Option<&Value>) -> io::Result<()> {
         if !safe(id) {
             return Err(io::Error::other("Ungültige Kennung"));
         }
-        let path = self.dir.join(format!("routes/{id}.json"));
-        match route {
-            Some(r) => save(&path, r),
+        let path = self.dir.join(format!("{kind}/{id}.json"));
+        match value {
+            Some(v) => save(&path, v),
             None => fs::remove_file(path),
         }
     }

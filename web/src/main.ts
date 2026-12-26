@@ -76,13 +76,14 @@ const planner = startPlanner({
   onward: () => go("brief"),
   here: () => live?.here() ?? null,
   drive: board
-    ? async (name, list) => {
-        await api("route", "PUT", { name, points: list });
+    ? async (name, list, under) => {
+        // Von unterwegs: Der erste Punkt liegt schon im Kielwasser
+        await api("route", "PUT", { name, points: list, ...(under && list.length > 1 ? { leg: 1, from: live?.here() ?? list[0] } : {}) });
         go("drive");
       }
     : null,
 });
-const live = board ? startLive({ sheet, client, settings: planner.settings, active: () => view === "drive", explain: (id) => freshness?.show(id), switched: () => (setup.refresh(), freshness?.bar()) }) : null;
+const live = board ? startLive({ sheet, client, settings: planner.settings, active: () => view === "drive", adjust: (name, rest) => (go("plan"), planner.adjust(name, rest)), explain: (id) => freshness?.show(id), switched: () => (setup.refresh(), freshness?.bar()) }) : null;
 
 // Stand der Tiefen und des Abgleichs für „Woher kommt das?“
 let depths: string | null = null;
