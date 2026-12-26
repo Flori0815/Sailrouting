@@ -5,7 +5,7 @@ import { $, attempt, button as knob, field, make } from "./dom.ts";
 import type { Glyphs, Kind } from "./glyphs.ts";
 import { HARBOURS, nameOf } from "./harbours.ts";
 import { area, dot, line, marker, spot, type Feature, type Sheet } from "./map.ts";
-import { at, bearing, dayOf, departures, duration, gpx, GROUPS, legs, moment, number, onDay, SAILS, type Leg } from "./plan.ts";
+import { at, bearing, dayOf, DEFAULTS, departures, duration, gpx, GROUPS, legs, moment, number, onDay, SAILS, type Leg } from "./plan.ts";
 import type { Bench } from "./pilot.ts";
 import { judge, VERDICTS, type Trip } from "./trip.ts";
 import { along } from "./report.ts";
@@ -23,16 +23,6 @@ interface Memory extends Route {
 }
 
 const STORE = "sailrouting-obrigado";
-const DEFAULTS: Settings = {
-  limits: { heel: 25, close: 42, waveDrag: 1, without: ["code0"] },
-  depth: 2,
-  avoidRestricted: false,
-  motorBelow: 5,
-  motorSpeed: 5.5,
-  harbour: 1,
-  maxWind: 27,
-  maxHs: 2.5,
-};
 const START: Pos[] = [{ lat: 54.391, lon: 10.194 }, { lat: 54.19, lon: 12.085 }];
 const store: Memory = (() => {
   const fresh = { points: START, zones: [], settings: DEFAULTS, scenario: SCENARIO };

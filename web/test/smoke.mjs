@@ -210,8 +210,34 @@ async function helped() {
   await context.close();
 }
 
+/** Der Weg ohne Schlüssel in Claude Code: gebauter Planer im Terminal, sein Link öffnet den Vorschlag */
+async function linked() {
+  const dist = resolve(import.meta.dirname, "../dist");
+  const tool = async (...args) => JSON.parse((await curl(process.execPath, [`${dist}/toern.mjs`, ...args], { env: { ...process.env, TOERN_BASE: process.env.BASE ?? dist } })).stdout);
+  const points = [{ name: "Schilksee" }, { name: "Orth" }];
+  const departure = new Date(Date.now() + 3_600_000).toISOString();
+  const plan = await tool("plan_route", JSON.stringify({ points, departure }), '{"maxWind":1}');
+  const got = await tool("propose", JSON.stringify({ title: "Nach Örth <b>", points, departure, why: ["Kurz"], risks: [] }), '{"maxWind":1}');
+  assert.equal(got.arrival, plan.arrival);
+  assert.equal(got.verdict, "Über euren Grenzen");
+  await assert.rejects(tool("current_trip", "{}", '{"wind":1}'), /Diese Grenzen gibt es nicht: wind/);
+
+  const { page, errors, context } = await open({ viewport: { width: 1360, height: 860 } });
+  await page.goto(base + new URL(got.link).hash);
+  await page.waitForSelector(".proposal .verdict", { timeout: 30_000 });
+  assert.equal(await page.textContent(".proposal h3"), "Nach Örth <b>");
+  assert.equal(new URL(page.url()).hash, "");
+  await picture(page, "link");
+  await page.click(".proposal >> text=Übernehmen");
+  await page.waitForFunction(() => document.querySelectorAll("#points select")[1].selectedOptions[0].textContent === "Orth");
+  await page.goto(`${base}#toern=kaputtkaputt`);
+  await page.waitForFunction(() => document.getElementById("toast").textContent.includes("keinen lesbaren Vorschlag"));
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
 try {
-  await Promise.all([desktop(), phone(), helped()]);
+  await Promise.all([desktop(), phone(), helped(), linked()]);
   console.log("Seite in Ordnung");
 } finally {
   await browser.close();

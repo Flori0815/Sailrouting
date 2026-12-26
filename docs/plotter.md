@@ -37,7 +37,8 @@ Oben rechts steht immer, wie alt Wetter, GPS und Karte sind. Antippen zeigt zu j
 Die Hilfe bekommt den Router, die Vorhersage und den Seewetterbericht als Werkzeuge und zeigt Vorschläge als Karten. Die Zahlen darauf rechnet der Router. Sie kann weder eure Grenzen ändern noch eine Route starten; erst „Übernehmen“ setzt sie in den Planer.
 
 - **Mit Schlüssel:** unter „Boot“, „Claude oder Gemini“. Schlüssel gibt es auf platform.claude.com und aistudio.google.com; Anfragen kosten extra, unabhängig von einem Abo der App. An Bord liegt der Schlüssel nur auf dem Pi (`ai.json`, nur für den Dienst lesbar), auf der Homepage im Browser. Das geht nur mit Internet.
-- **Ohne Schlüssel:** „Einrichten“, „Auftrag kopieren“, in die App einfügen und die Antwort zurückholen.
+- **Ohne Schlüssel, in der Claude-App:** unter Code dieses Repo öffnen und schreiben, was ihr vorhabt. Claude lädt den gebauten Planer (`toern.mjs`, liegt neben der Homepage), rechnet selbst mit derselben Vorhersage und schickt einen Link, der den Vorschlag im Planer öffnet. Das läuft über das Abo. Die Anleitung für Claude steht in `.claude/skills/toern/SKILL.md`. Die Umgebung muss `flori0815.github.io` erlauben.
+- **Ohne Schlüssel, mit Kopieren:** „Einrichten“, „Auftrag kopieren“, in die App einfügen und die Antwort zurückholen.
 - An den Anbieter gehen Frage, Törn, Grenzen, Vorhersage und an Bord die Position. Kein Logbuch, kein Name.
 - Lehnt ein Filter bei Claude eine Anfrage ab, springt dort ein anderes Modell ein. Claude Opus 5.6 setzt voraus, dass Anthropic die Anfragen 30 Tage speichern darf.
 

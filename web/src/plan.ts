@@ -1,5 +1,17 @@
 /** Rechnen und Formatieren ohne Karte und Seite, geprüft in test/unit.mjs */
-import type { Plan, Pos, Sample } from "./types.ts";
+import type { Plan, Pos, Sample, Settings } from "./types.ts";
+
+/** Voreinstellung der Grenzen; in der Oberfläche änderbar */
+export const DEFAULTS: Settings = {
+  limits: { heel: 25, close: 42, waveDrag: 1, without: ["code0"] },
+  depth: 2,
+  avoidRestricted: false,
+  motorBelow: 5,
+  motorSpeed: 5.5,
+  harbour: 1,
+  maxWind: 27,
+  maxHs: 2.5,
+};
 
 // Zeiten in der Zone des Geräts, wie auch das Eingabefeld der Abfahrt
 const clock = new Intl.DateTimeFormat("de-DE", { hour: "2-digit", minute: "2-digit" });

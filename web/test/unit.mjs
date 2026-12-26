@@ -5,6 +5,7 @@ import { flatten, invent, SCENARIO, windAt } from "../src/weather.ts";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { answer, connect, converse, letter, models, places, stamp, TOOLS } from "../src/pilot.ts";
+import { fromLink, toLink } from "../src/link.ts";
 import { digest, origins } from "../src/origins.ts";
 import { along, areas, passages } from "../src/report.ts";
 import { judge, nights, refuges, sun } from "../src/trip.ts";
@@ -284,4 +285,14 @@ test("Ohne Schlüssel: Auftrag hinaus, Antwort herein", async () => {
   assert.throws(() => answer("Leider nicht"), /kein Vorschlag/);
   assert.throws(() => places([{ lat: 40, lon: 5 }, { name: "Marstal" }], 2, 12), /außerhalb/);
   assert.equal(Date.parse(stamp(summer)) / 1000, summer);
+});
+
+test("Vorschlag als Link", () => {
+  const p = { title: "Früh nach Rønne", points: [{ name: "Sassnitz", lat: 54.505, lon: 13.66 }, { name: "Punkt", lat: 55, lon: 14 }], departure: 1_800_000_000, why: ["Wind ü. 10"], risks: [] };
+  const link = new URL(toLink("https://example.org/x/", p));
+  assert.deepEqual(fromLink(link.hash), p);
+  assert.equal(link.search, "");
+  assert.equal(fromLink("#anderes"), null);
+  // Ein fremder Link darf nichts außerhalb der Karte einschleusen
+  assert.throws(() => fromLink(new URL(toLink("https://example.org/", { ...p, points: [{ name: "a", lat: 0, lon: 0 }, p.points[0]] })).hash));
 });
