@@ -75,6 +75,7 @@ const planner = startPlanner({
   },
   onward: () => go("brief"),
   here: () => live?.here() ?? null,
+  practice: () => live?.practice() ?? false,
   drive: board
     ? async (name, list, under) => {
         // Von unterwegs: Der erste Punkt liegt schon im Kielwasser

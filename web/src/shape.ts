@@ -9,6 +9,8 @@ export interface Shaping {
   /** Während des Ziehens, `null` beim Abbruch */
   preview: (points: Knot[] | null) => void;
   commit: (points: Knot[]) => void;
+  /** Neben die Linie getippt */
+  miss: (p: Pos) => void;
   /** Punkt angetippt */
   select: (i: number) => void;
 }
@@ -121,6 +123,10 @@ export function startShaping(sheet: Sheet, host: Shaping) {
   // Browser schicken nach einem Tippen noch einmal Mausereignisse
   map.on("mousedown", (e) => e.originalEvent.button === 0 && performance.now() - touched > 800 && grab(e, MOUSE));
   map.on("zoomend", draw);
+  map.on("click", (e) => {
+    if (!on || hit(host.points().map((p) => map.project(spot(p))), e.point, performance.now() - touched < 800 ? FINGER : MOUSE)) return;
+    host.miss({ lat: e.lngLat.lat, lon: e.lngLat.lng });
+  });
   // Unter dem Finger liegt ein Punkt: Das ist kein Blättern der Seite
   map.getCanvasContainer().addEventListener("touchmove", (e) => held && e.cancelable && e.preventDefault(), { passive: false });
   map.on("mousemove", (e) => {
@@ -145,6 +151,9 @@ export function startShaping(sheet: Sheet, host: Shaping) {
       if (next === on) return;
       abort();
       on = next;
+      // Zwei schnelle Tipps sind hier zwei Punkte
+      if (on) map.doubleClickZoom.disable();
+      else map.doubleClickZoom.enable();
       picked = -1;
       map.getCanvas().style.cursor = "";
       draw();

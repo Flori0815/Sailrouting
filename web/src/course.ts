@@ -17,10 +17,8 @@ export interface Base {
 export interface Course {
   points: Knot[];
   base: Base | null;
-  /** Unterwegs geändert: Der erste Punkt ist der Ort des Boots, kein Hafen */
-  atSea?: boolean;
-  /** Name der Route, wenn er nicht aus Start und Ziel entsteht */
-  title?: string;
+  /** Selbst gezeichnet, ohne Wetterweg */
+  drawn?: boolean;
 }
 
 /** Derselbe Punkt? Auf dem Weg durch den Router kann sich die letzte Stelle ändern; Punkte liegen dort mindestens 9 m auseinander */
@@ -59,6 +57,8 @@ export function hit(points: Spot[], p: Spot, reach: number): Hit {
   const edge = nearest(points.length - 1, (i) => toEdge(p, points[i], points[i + 1])[0]);
   return edge >= 0 ? { edge } : null;
 }
+/** Rechtweisender Kurs von a nach b, Grad */
+export const heading = (a: Pos, b: Pos) => ((Math.atan2((b.lon - a.lon) * Math.cos((((a.lat + b.lat) / 2) * Math.PI) / 180), b.lat - a.lat) * 180) / Math.PI + 360) % 360;
 /** In welche Strecke gehört ein Punkt neben der Linie? In die, die den kleinsten Umweg macht */
 export function belongs(points: Pos[], p: Pos): number {
   const k = Math.cos((p.lat * Math.PI) / 180);

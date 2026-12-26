@@ -11,6 +11,8 @@ export interface Trip {
   points: Pos[];
   /** Von der Crew geänderte Linie statt des Wetterwegs */
   adjusted?: boolean;
+  /** Selbst gezeichnet */
+  drawn?: boolean;
   names: string[];
   zones: number;
   departure: number;

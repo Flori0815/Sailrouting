@@ -39,7 +39,12 @@
       <div data-view="plan">
       <section id="offer" hidden></section>
 
-      <section aria-labelledby="h-route">
+      <section id="route" aria-labelledby="h-route">
+        <div id="source" role="group" aria-label="Woher kommt die Route?">
+          <button type="button" data-from="search">Wetterweg</button>
+          <button type="button" data-from="draw">Selbst zeichnen</button>
+          <button type="button" data-from="library">Meine Routen</button>
+        </div>
         <h1 id="h-route">Wohin soll es gehen?</h1>
         <p id="status" role="status">Karte und Vorhersage werden geladen …</p>
         <ol id="points"></ol>
@@ -51,29 +56,31 @@
         </div>
       </section>
 
+      <section id="library">
+        <input id="find" type="search" placeholder="Suchen: Ort, Name, Monat" aria-label="Routen suchen" hidden />
+        <ul id="saved"></ul>
+        <details id="places-box">
+          <summary>Eigene Orte</summary>
+          <ul id="places"></ul>
+        </details>
+      </section>
+
+      <section id="keep" aria-label="Route speichern" hidden>
+        <div class="row"><input id="save-name" type="text" maxlength="80" aria-label="Name der Route" /><button id="save" type="button">Speichern</button><button id="save-new" type="button" hidden>Als neue</button></div>
+      </section>
+
       <section id="result" aria-live="polite" hidden></section>
       <section id="course" aria-labelledby="h-course" hidden></section>
 
       <section aria-labelledby="h-compare" id="compare" hidden>
         <h2 id="h-compare">Wann ablegen?</h2>
         <p id="compare-note" class="hint"></p>
-        <p id="compare-line" class="hint" hidden>Verglichen wird eure angepasste Linie, nicht der jeweils beste Wetterweg.</p>
+        <p id="compare-line" class="hint" hidden>Verglichen wird eure eigene Linie, nicht der jeweils beste Wetterweg.</p>
         <div class="row"><button id="compare-go" type="button">Abfahrten vergleichen</button><button id="best" type="button" hidden></button></div>
         <ol id="departures" tabindex="0" aria-label="Abfahrten"></ol>
       </section>
 
       <details id="table" class="expert-only" hidden></details>
-
-      <details id="saved-box">
-        <summary>Gespeicherte Routen</summary>
-        <div class="row"><input id="save-name" type="text" placeholder="Name der Route" aria-label="Name der Route" /><button id="save" type="button">Speichern</button></div>
-        <ul id="saved"></ul>
-      </details>
-
-      <details id="places-box">
-        <summary>Eigene Orte</summary>
-        <ul id="places"></ul>
-      </details>
 
       <details id="settings" class="expert-only">
         <summary>Unsere Grenzen, Segel, Motor</summary>

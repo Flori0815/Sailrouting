@@ -30,7 +30,7 @@ Jede Angabe nennt in der Oberfläche Urheber, Weg und Alter (`web/src/origins.ts
 2. **Suche (A\*):** Zustände aus Ort, Zeit, Segel und Bug rücken in der Reihenfolge ihrer frühesten möglichen Ankunft vor, in 36 Richtungen und auf den besten Winkeln nach Luv und Lee. Je Zelle und Bug zählt nur der beste Weg. Klassische Isochronen (qtVlm, OpenCPN) stutzen ihre Front nach Sektoren und verlieren an Inseln und in Fahrwassern leicht Wege.
 3. **Glätten:** überflüssige Wegpunkte entfallen, die übrigen werden verschoben, solange es Zeit spart. Der Törnplan entsteht durch Nachrechnen in Schritten von 0,5 sm.
 
-Ändert die Crew die Route auf der Karte, entfallen Suche und Glätten: Der Router rechnet dann genau ihre Linie nach und markiert Abschnitte über Land, Flach oder Sperrflächen ([Bedienung](docs/plotter.md)).
+Ändert die Crew die Route auf der Karte oder zeichnet sie selbst, entfallen Suche und Glätten: Der Router rechnet dann genau ihre Linie nach und markiert Abschnitte über Land, Flach oder Sperrflächen ([Bedienung](docs/plotter.md)).
 
 Für jeden Schritt zählt der Wind über dem Wasser, also mit Strom, und die Wellenperiode im bewegten Wasser. Von acht Segelstellungen gewinnt die schnellste, die auch in der vorhergesagten Böe unter der Grenze der Krängung bleibt; die Fahrt gilt für den mittleren Wind. Raumschots zählt dafür die Krängung bei halbem Wind: Vor dem Wind liegt das Boot auch mit zu viel Tuch kaum, muss aber anluven können. Im SailSim lief es mit dem Segel für den mittleren Wind in Böen oft aus dem Ruder, etwa bei 75° und 14 kn mit Böen von 21 kn. Passt kein Segel, meldet es der Törnplan.
 

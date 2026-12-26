@@ -50,7 +50,7 @@ export function startBrief(host: Host) {
     return make(
       "header",
       {},
-      make("div", { className: "lead" }, make("h1", { textContent: t.names.join(" → ") }), make("p", {}, make("b", { textContent: span(p) }), ` · ${duration(p.arrival - p.departure)} · ${number(p.distance, 1)} sm${t.adjusted ? " · von euch angepasst" : ""}`)),
+      make("div", { className: "lead" }, make("h1", { textContent: t.names.join(" → ") }), make("p", {}, make("b", { textContent: span(p) }), ` · ${duration(p.arrival - p.departure)} · ${number(p.distance, 1)} sm${t.drawn ? " · selbst gezeichnet" : t.adjusted ? " · von euch angepasst" : ""}`)),
       make("div", { className: `verdict ${level}` }, make("b", { textContent: VERDICTS[level] }), ...reasons.map((r) => make("span", { textContent: r })), make("small", { textContent: "Verglichen wird nur mit den Grenzen, die ihr eingestellt habt. Ob ihr fahrt, entscheidet ihr." })),
       make(
         "div",

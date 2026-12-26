@@ -14,11 +14,13 @@ export const area = (points: Pos[], properties = {}): Feature => ({ type: "Featu
 export const circle = (p: Pos, radius: number): Feature =>
   area(Array.from({ length: 48 }, (_, i) => ((a) => ({ lat: p.lat + ((radius / 1852) * Math.cos(a)) / 60, lon: p.lon + ((radius / 1852) * Math.sin(a)) / 60 / Math.cos((p.lat * Math.PI) / 180) }))((i * Math.PI) / 24)));
 
-const SHAPES = ["rings", "past", "voyage", "zones", "steer", "anchor", "vectors", "ships", "knots"] as const;
+const SHAPES = ["library", "rings", "past", "voyage", "zones", "steer", "anchor", "vectors", "ships", "knots"] as const;
 export type Shape = (typeof SHAPES)[number];
 
 const is = (kind: string): FilterSpecification => ["==", ["get", "kind"], kind];
 const LAYERS: LayerSpecification[] = [
+  { id: "library-case", source: "library", type: "line", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#fff", "line-width": ["match", ["get", "kind"], "picked", 9, 5], "line-opacity": 0.85 } },
+  { id: "library", source: "library", type: "line", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#1757ac", "line-width": ["match", ["get", "kind"], "picked", 5, 2.5], "line-opacity": ["match", ["get", "kind"], "picked", 1, 0.6] } },
   { id: "rings", source: "rings", type: "line", paint: { "line-color": "#6a4ce2", "line-width": 1.2, "line-opacity": 0.65 } },
   { id: "past", source: "past", type: "line", layout: { "line-join": "round" }, paint: { "line-color": "#c2185b", "line-width": 2.2, "line-opacity": 0.8 } },
   { id: "voyage-case", source: "voyage", type: "line", filter: is("leg"), layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#fff", "line-width": 8, "line-opacity": 0.9 } },
@@ -102,7 +104,7 @@ export class Sheet {
     this.charts = list.map((c) => c.id);
     for (const c of list) {
       this.map.addSource(c.id, { type: "raster", tiles: [new URL(c.tiles, location.href).href.replace(/%7B/g, "{").replace(/%7D/g, "}")], tileSize: 256, bounds: c.bounds, minzoom: c.min, maxzoom: c.max, attribution: CREDIT });
-      this.map.addLayer({ id: c.id, type: "raster", source: c.id }, "rings");
+      this.map.addLayer({ id: c.id, type: "raster", source: c.id }, "library-case");
     }
     this.dim(this.night);
   }
