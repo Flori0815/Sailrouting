@@ -180,6 +180,13 @@ async fn server_with_demo() {
     let list: Value = serde_json::from_str(&get(&format!("/api/log/{}", days[0].as_str().unwrap())).await).unwrap();
     assert_eq!(list.as_array().unwrap().len(), 1);
     assert!(list[0]["nav"]["lat"].as_f64().unwrap() > 54.0);
+    // Eigene Orte neben den Routen
+    let buoy = json!({ "id": "ab12", "name": "Vor der Tonne", "lat": 54.5, "lon": 10.3 });
+    assert_eq!(send("PUT", "/api/places/ab12", buoy.clone(), None).await, 200);
+    assert_eq!(serde_json::from_str::<Value>(&get("/api/places").await).unwrap(), json!([buoy]));
+    assert_eq!(get("/api/routes").await, "[]");
+    assert_eq!(send("DELETE", "/api/places/ab12", Value::Null, None).await, 200);
+    assert_eq!(get("/api/places").await, "[]");
     assert_eq!(send("PUT", "/api/route", json!({ "name": "Test", "points": [{ "lat": 54.5, "lon": 10.3 }] }), None).await, 200);
     assert_eq!(send("PUT", "/api/route", json!({ "name": "Test", "points": [] }), None).await, 400);
     assert_eq!(send("PUT", "/api/anchor", json!({ "radius": 40 }), None).await, 200);

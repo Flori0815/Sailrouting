@@ -35,12 +35,12 @@ export function renew(box: HTMLElement, ...children: (Node | string)[]) {
 
 /** Kurze Rückmeldung unten im Bild */
 let hide = 0;
-export function toast(text: string) {
+export function toast(text: string, act = "", run = () => {}) {
   const box = $("toast");
-  box.textContent = text;
+  box.replaceChildren(text, ...(act ? [button(act, () => ((box.hidden = true), run()))] : []));
   box.hidden = false;
   clearTimeout(hide);
-  hide = window.setTimeout(() => (box.hidden = true), 4000);
+  hide = window.setTimeout(() => (box.hidden = true), act ? 8000 : 4000);
 }
 /** Ausführen und Fehler zeigen statt verschlucken */
 export async function attempt(work: Promise<unknown>, done = "") {

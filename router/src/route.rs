@@ -32,6 +32,12 @@ pub struct Request {
     /// Sperrflächen
     #[serde(default)]
     pub zones: Vec<Vec<Pos>>,
+    /// Genau diese Punkte abfahren statt den schnellsten Weg zu suchen
+    #[serde(default)]
+    pub fixed: bool,
+    /// Der Start liegt auf See, dort ist kein Hafen
+    #[serde(default)]
+    pub at_sea: bool,
     /// Nur die Eckdaten, für den Vergleich der Abfahrten
     #[serde(default)]
     pub brief: bool,
@@ -43,6 +49,8 @@ pub struct Request {
 pub struct Sample {
     pub pos: Pos,
     pub time: f64,
+    /// Beginnt an einem Wegpunkt aus `Plan::path`
+    pub knot: bool,
     /// Neuer Kurs, neuer Bug oder anderes Segel
     pub turn: bool,
     pub sail: &'static str,
@@ -88,6 +96,8 @@ pub struct Plan {
     pub max_heel: f64,
     /// Anteil der Zeit hart am Wind (unter 60°)
     pub upwind: f64,
+    /// Alle Punkte, an denen sich der Kurs ändert, mit Start und Ziel
+    pub path: Vec<Pos>,
     pub samples: Vec<Sample>,
     /// Zeit und Linienstücke je Isochrone
     pub isochrones: Vec<(f64, Vec<[Pos; 2]>)>,
@@ -120,6 +130,9 @@ impl Router {
         if r.points.windows(2).any(|p| baltic(&p[0]) != baltic(&p[1])) {
             return Err("Zwischen Nord- und Ostsee führt der Weg durch den Nord-Ostsee-Kanal: Bitte bis Brunsbüttel und ab Kiel getrennt planen".into());
         }
+        if r.fixed {
+            return self.along(r);
+        }
         // Vielleicht führt der Weg weiter außen herum. Was gepasst hat, gilt auch für die nächste Abfahrt
         let key = format!("{:?} {:?} {}", r.points, r.zones, r.settings.depth);
         let first = self.reach.as_ref().filter(|k| k.0 == key).map_or(0, |k| k.1);
@@ -133,13 +146,57 @@ impl Router {
         unreachable!()
     }
 
-    fn within(&mut self, r: &Request, bounds: Bounds) -> Result<Plan, String> {
+    fn prepare(&mut self, r: &Request, bounds: Bounds) {
         let set = &r.settings;
         let key = format!("{bounds:?} {} {} {:?}", set.depth, set.avoid_restricted, r.zones);
         if self.area.as_ref().is_none_or(|a| a.0 != key) {
             self.area = None;
             self.area = Some((key, Area::new(&self.chart, &self.forecast, bounds, set.depth, set.avoid_restricted, &r.zones)));
         }
+    }
+
+    /// Die Linie der Crew: Zeit, Segel und Fahrt je Abschnitt, ohne Suche. Hindernisse stehen als `BLOCKED` an den
+    /// Teilschritten
+    fn along(&mut self, r: &Request) -> Result<Plan, String> {
+        // Beim Schieben eines Punkts soll nicht jedes Mal die Karte neu entstehen
+        let b = around(&r.points, (3.0, 0.0));
+        const GRID: f64 = 4.0;
+        let bounds = Bounds {
+            south: ((b.south * GRID).floor() / GRID).max(WHOLE.south),
+            west: ((b.west * GRID).floor() / GRID).max(WHOLE.west),
+            north: ((b.north * GRID).ceil() / GRID).min(WHOLE.north),
+            east: ((b.east * GRID).ceil() / GRID).min(WHOLE.east),
+        };
+        self.prepare(r, bounds);
+        let area = &self.area.as_ref().expect("eben gesetzt").1;
+        let w = World {
+            polar: &self.polar,
+            forecast: &self.forecast,
+            area,
+            settings: &r.settings,
+            harbours: [r.points[if r.at_sea { r.points.len() - 1 } else { 0 }], r.points[r.points.len() - 1]],
+            tight: vec![],
+            guide: vec![],
+            fixed: true,
+        };
+        let mut plan = Plan { departure: r.departure, path: vec![r.points[0]], ..Default::default() };
+        // Zwei Punkte aufeinander haben keinen Kurs
+        let mut path = r.points.clone();
+        path.dedup_by(|a, b| a.distance(*b) < 0.005);
+        if path.len() < 2 {
+            return Err("Start und Ziel liegen aufeinander".into());
+        }
+        plan.arrival = self.follow(&w, &path, r.departure, None, step(r.brief), &mut plan)?.0;
+        summarise(&mut plan);
+        if r.brief {
+            plan.samples.clear();
+        }
+        Ok(plan)
+    }
+
+    fn within(&mut self, r: &Request, bounds: Bounds) -> Result<Plan, String> {
+        let set = &r.settings;
+        self.prepare(r, bounds);
         let area = &self.area.as_ref().expect("eben gesetzt").1;
         let mut plan = Plan { departure: r.departure, ..Default::default() };
         let mut points = vec![];
@@ -156,6 +213,7 @@ impl Router {
             }
             points.push(q);
         }
+        plan.path = vec![points[0]];
         let total: f64 = points.windows(2).map(|p| p[0].distance(p[1])).sum();
         // Zweierpotenz mal 0,1 sm, damit die Stufen der Suche aufgehen
         let fine = if total > 60.0 {
@@ -171,10 +229,10 @@ impl Router {
         for (i, pair) in points.windows(2).enumerate() {
             let far = Pos { lat: 0.0, lon: 0.0 };
             // Nur Start und Ziel sind Häfen, Wegpunkte nicht
-            let harbours = [if i == 0 { pair[0] } else { far }, if i + 2 == points.len() { pair[1] } else { far }];
+            let harbours = [if i == 0 && !r.at_sea { pair[0] } else { far }, if i + 2 == points.len() { pair[1] } else { far }];
             let dist = area.distances(pair[1]);
             let guide = area.guide(pair[0], pair[1], &dist).ok_or("Kein Seeweg mit genug Tiefe zwischen den Punkten")?;
-            let w = World { polar: &self.polar, forecast: &self.forecast, area, settings: set, harbours, tight: area.tight(&guide), guide };
+            let w = World { polar: &self.polar, forecast: &self.forecast, area, settings: set, harbours, tight: area.tight(&guide), guide, fixed: false };
             let found = search(&w, pair[0], pair[1], time, &dist, coarse)?;
             let path = smooth(&w, found.path, time, trim, coarse, r.brief);
             (time, trim) = self.follow(&w, &path, time, trim, step(r.brief), &mut plan)?;
@@ -213,6 +271,7 @@ impl Router {
                 plan.samples.push(Sample {
                     pos,
                     time,
+                    knot: fresh,
                     turn: fresh || last != Some(s.trim),
                     sail: "",
                     wind,
@@ -250,6 +309,7 @@ impl Router {
                 }
             })?;
             plan.distance += pair[0].distance(pair[1]);
+            plan.path.push(pair[1]);
             (time, trim) = (t, last);
         }
         Ok((time, trim))

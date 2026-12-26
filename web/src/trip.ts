@@ -9,6 +9,8 @@ import type { ForecastIndex, Plan, Pos, Settings } from "./types.ts";
 export interface Trip {
   name: string;
   points: Pos[];
+  /** Von der Crew geänderte Linie statt des Wetterwegs */
+  adjusted?: boolean;
   names: string[];
   zones: number;
   departure: number;
@@ -88,6 +90,21 @@ export function refuges(plan: Plan, ends: Pos[], within = 10): Refuge[] {
     .map(({ end: _, ...r }) => r);
 }
 
+/** Flag im Router: Land, Flach oder Sperrfläche. Kommt nur auf eigenen Linien vor */
+const BLOCKED = 1;
+/** Zeiten [von, bis], in denen die Linie über ein Hindernis führt */
+export function blocked(plan: Plan): [number, number][] {
+  const out: [number, number][] = [];
+  plan.samples.forEach((s, i) => {
+    if (!(s.flags & BLOCKED)) return;
+    const end = plan.samples[i + 1]?.time ?? plan.arrival;
+    const last = out.at(-1);
+    if (last && last[1] === s.time) last[1] = end;
+    else out.push([s.time, end]);
+  });
+  return out;
+}
+
 export type Level = "fine" | "look" | "over";
 export const VERDICTS: Record<Level, string> = { fine: "Innerhalb eurer Grenzen", look: "Genau hinsehen", over: "Über euren Grenzen" };
 
@@ -97,6 +114,8 @@ export function judge(trip: Trip, now: number, warnings = 0): { level: Level; re
   const over: string[] = [];
   const look: string[] = [];
   if (!p) return { level: "look", reasons: ["Es gibt noch keine Route."] };
+  const hits = blocked(p);
+  if (hits.length) over.push(`Eure Linie führt ${hits.length > 1 ? `an ${hits.length} Stellen` : `um ${at(hits[0][0])}`} über Land, Flach unter ${number(s.depth, 1)} m${trip.zones ? " oder eine Sperrfläche" : ""}. Punkt verschieben!`);
   if (p.maxWind > s.maxWind) over.push(`Wind bis ${number(p.maxWind)} kn, eure Grenze ist ${number(s.maxWind)} kn.`);
   if (p.maxHs > s.maxHs) over.push(`Wellen bis ${number(p.maxHs, 1)} m, eure Grenze ist ${number(s.maxHs, 1)} m.`);
   if (p.maxGust > s.maxWind && p.maxWind <= s.maxWind) look.push(`Böen bis ${number(p.maxGust)} kn liegen über eurer Windgrenze von ${number(s.maxWind)} kn.`);

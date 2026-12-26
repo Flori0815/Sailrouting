@@ -1,3 +1,5 @@
+import type { Knot } from "./course.ts";
+
 export interface Pos {
   lat: number;
   lon: number;
@@ -19,6 +21,10 @@ export interface Request {
   departure: number;
   settings: Settings;
   zones: Pos[][];
+  /** Genau diese Punkte abfahren, statt zu suchen */
+  fixed?: boolean;
+  /** Der Start liegt auf See, dort ist kein Hafen */
+  atSea?: boolean;
   brief: boolean;
 }
 
@@ -26,6 +32,8 @@ export interface Request {
 export interface Sample {
   pos: Pos;
   time: number;
+  /** Beginnt an einem Punkt aus `Plan.path` */
+  knot: boolean;
   turn: boolean;
   sail: string;
   wind: number;
@@ -64,9 +72,13 @@ export interface Plan {
   maxHs: number;
   maxHeel: number;
   upwind: number;
+  /** Alle Punkte, an denen sich der Kurs ändert, mit Start und Ziel */
+  path: Pos[];
   samples: Sample[];
   isochrones: [number, [Pos, Pos][]][];
   notes: string[];
+  /** Eigene Linie der Crew statt des Wetterwegs, setzt der Planer */
+  knots?: Knot[];
 }
 
 /** Beschreibung eines Rasters, siehe router/src/forecast.rs */

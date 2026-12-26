@@ -91,6 +91,30 @@ async function onBoard() {
   await page.waitForTimeout(800);
   await picture(page, "route");
 
+  // Unterwegs ausweichen: Rest der Route ab der eigenen Position ändern, dann weiterfahren
+  await page.click("text=Route ändern");
+  await page.locator("#shape").waitFor();
+  assert.match(await page.textContent("#course"), /Von euch angepasst/);
+  const chart = await page.locator("#map").boundingBox();
+  await page.mouse.click(chart.x + 0.3 * chart.width, chart.y + 0.8 * chart.height, { button: "right" });
+  await page.click(".menu >> text=Hier entlang");
+  await page.locator("#course .knots li").waitFor();
+  await picture(page, "ausweichen");
+  await page.click("#shaped");
+  await page.click("#result >> text=Diese Route fahren");
+  await until(page, "live", "Am Ziel");
+  const changed = (await get("state")).route;
+  assert.deepEqual([changed.name, changed.leg, changed.points.length], [route.name, 1, route.points.length - route.leg + 2]);
+  // Ein eigener Ort liegt auf dem Pi
+  await view(page, "plan");
+  await page.mouse.click(chart.x + 0.6 * chart.width, chart.y + 0.8 * chart.height, { button: "right" });
+  await page.click(".menu >> text=Ort merken");
+  await page.fill(".menu input", "Ankerbucht");
+  await page.keyboard.press("Enter");
+  await page.waitForSelector(".place >> text=Ankerbucht");
+  assert.deepEqual((await get("places")).map((p) => p.name), ["Ankerbucht"]);
+  await view(page, "drive");
+
   // Mensch über Bord: erst der zweite Tipp zählt
   await page.click("#mob");
   assert.equal((await get("state")).mob, null);
@@ -226,6 +250,7 @@ async function synced() {
     ["templates.json", { groups: [{ name: "Fahrt", items: [{ id: "los", label: "Leinen los", type: "fahrt", text: "Leinen los." }] }] }],
     ["entries/2026-07-01/080000_ab12cd34.json", { id: "ab12cd34", ts: "2026-07-01T08:00:00Z", type: "ereignis", text: "Eintrag vom Boot" }],
     ["routes/11223344.json", { id: "11223344", name: "Vom Boot", points: [{ lat: 54.42, lon: 10.2 }, { lat: 54.6, lon: 10.4 }], zones: [] }],
+    ["places/55667788.json", { id: "55667788", name: "Ankerplatz", lat: 54.5, lon: 10.3 }],
   ]);
   const text = (v) => Buffer.from(JSON.stringify(v)).toString("base64");
   const sha = (path) => Buffer.from(path + JSON.stringify(files.get(path))).toString("hex");
@@ -280,6 +305,9 @@ async function synced() {
 
   await view(page, "plan");
   await page.locator("details", { has: page.locator("#saved") }).locator("summary").click();
+  // Eigene Orte kommen aus demselben Repo
+  await page.locator(".place", { hasText: "Ankerplatz" }).waitFor();
+  assert.ok(await page.locator("#points option", { hasText: "Ankerplatz" }).count());
   await page.click("#saved >> text=Vom Boot");
   assert.equal(await page.locator("#points li").count(), 2);
   await page.fill("#save-name", "Von zu Hause");

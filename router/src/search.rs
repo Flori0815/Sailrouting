@@ -5,7 +5,7 @@
 //! stattdessen Zustände in der Reihenfolge ihrer frühesten möglichen Ankunft vor (A*). Orte bleiben
 //! dabei frei, nur zum Vergleichen gibt es ein Raster: je Zelle und Bug zählt der erste. Im freien
 //! Wasser sind Schritte und Zellen groß, an Land klein.
-use crate::chart::{Area, Distances, NEAR, UNCHARTED};
+use crate::chart::{Area, Distances, BLOCKED, NEAR, UNCHARTED};
 use crate::forecast::{Forecast, Weather};
 use crate::geo::{polar, vector, wrap, Pos, RAD};
 use crate::polar::{period_in_water, Limits, Performance, Polar, Sea, Slice};
@@ -93,6 +93,8 @@ pub struct World<'a> {
     /// Kürzester Seeweg, `Area::guide`, und seine Engstellen
     pub guide: Vec<Pos>,
     pub tight: Vec<Pos>,
+    /// Die Linie steht fest: auch über Hindernisse rechnen und sie nur melden
+    pub fixed: bool,
 }
 
 /// Wind und Wasser an einem Ort, wie das Boot sie sieht
@@ -181,7 +183,9 @@ impl<'a> World<'a> {
         step: f64,
         mut each: impl FnMut(Pos, f64, &Local, &Step, u8),
     ) -> Option<(f64, f64, Option<Trim>)> {
-        self.area.line(a, b)?;
+        if !self.fixed {
+            self.area.line(a, b)?;
+        }
         let d = a.to(b);
         let (length, _) = polar(d);
         let n = (length / step).ceil().max(1.0) as usize;
@@ -191,7 +195,10 @@ impl<'a> World<'a> {
             let l = self.local(p.lerp(q, 0.5), time)?;
             let v = p.to(q);
             let s = l.toward(polar(v).1, trim)?;
-            let flags = self.area.part(p, q);
+            let mut flags = self.area.part(p, q);
+            if self.fixed && self.area.line(p, q).is_none() {
+                flags |= BLOCKED;
+            }
             let (seconds, price) = self.cost(&l, &s, trim, v[0].hypot(v[1]) / s.sog * 3600.0, flags);
             each(p, time, &l, &s, flags);
             time += seconds;

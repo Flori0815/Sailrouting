@@ -32,7 +32,15 @@ fn main() {
         let brief = i % 3 != 0;
         i += parts;
         let t = Instant::now();
-        let r = route::Request { points: vec![places[p].1, places[q].1], departure: start + 3600.0 * hour as f64, settings: Default::default(), zones: vec![], brief };
+        let r = route::Request {
+            fixed: false,
+            at_sea: false,
+            points: vec![places[p].1, places[q].1],
+            departure: start + 3600.0 * hour as f64,
+            settings: Default::default(),
+            zones: vec![],
+            brief,
+        };
         let result = router.plan(&r);
         let s = t.elapsed().as_secs_f64();
         n += 1;

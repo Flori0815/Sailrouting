@@ -74,11 +74,13 @@ export interface Host {
   active: () => boolean;
   /** Herkunft eines Werts zeigen */
   explain: (id: string) => void;
+  /** Rest der laufenden Route im Planer ändern */
+  adjust: (name: string, rest: Pos[]) => void;
   /** Simulation begonnen oder beendet */
   switched: () => void;
 }
 
-export function startLive({ sheet, client, settings, active, explain, switched }: Host) {
+export function startLive({ sheet, client, settings, active, explain, adjust, switched }: Host) {
   const map = sheet.map;
   let last: Snapshot | null = null;
   let more = false;
@@ -269,6 +271,9 @@ export function startLive({ sheet, client, settings, active, explain, switched }
     const list = [];
     if (last?.route) {
       if (last.steer && last.steer.leg + 1 < last.steer.count) list.push(button("Nächster Punkt", () => void attempt(api("route/next", "POST"))));
+      const { name, points } = last.route;
+      const next = last.steer?.leg ?? last.route.leg;
+      list.push(button("Route ändern", () => adjust(name, points.slice(next))));
       list.push(button("Route beenden", () => void attempt(api("route", "DELETE"))));
     }
     if (last?.anchor) list.push(button(`Ankerwache aus${last.anchorDistance != null ? ` (${number(last.anchorDistance)} m)` : ""}`, () => void attempt(api("anchor", "DELETE"))));
