@@ -5,6 +5,7 @@ import { aged } from "./freshness.ts";
 import type { Origin } from "./origins.ts";
 import { at, bearing, dayOf, duration, GROUPS, moment, number, onDay, SAILS } from "./plan.ts";
 import { along, synopsis, type Passage } from "./report.ts";
+import { simButton, simLink } from "./sim.ts";
 import { judge, nights, refuges, span, summary, sun, VERDICTS, type Trip } from "./trip.ts";
 import type { Plan, Sample } from "./types.ts";
 
@@ -204,16 +205,18 @@ export function startBrief(host: Host) {
   }
 
   function table(t: Trip) {
-    const rows = t.legs.map((l) => {
+    const rows = t.legs.map((l, i) => {
       const wind = l.wind.map((w) => number(w));
       const row = make("tr", { onclick: () => host.setTime(l.start) }, ...[at(l.start), l.action, SAILS[l.sail].name, bearing(l.heading), `${number(l.distance, 1)} sm`, `${wind[0] === wind[1] ? wind[0] : wind.join("–")} kn, Bö ${number(l.gust)}`, `${number(l.hs, 1)} m`].map((v) => make("td", { textContent: v })));
+      row.append(make("td", {}, simButton(simLink(t.names.join(" → "), t.plan!, t.legs, i))));
       row.children[2].prepend(make("i", { className: "sail", style: `background:${GROUPS[SAILS[l.sail].group].color}` }));
       return row;
     });
     return card(
       "Schlag für Schlag",
       { className: "card wide legs" },
-      make("div", { className: "scroll" }, make("table", {}, make("thead", {}, make("tr", {}, ...["Zeit", "Manöver", "Segel", "Kurs", "Strecke", "Wind", "Wellen"].map((h) => make("th", { textContent: h })))), make("tbody", {}, ...rows, make("tr", {}, make("td", { textContent: at(t.plan!.arrival) }), make("td", { textContent: "Ankunft", colSpan: 6 }))))),
+      make("p", { className: "hint", textContent: "„Ansehen“ zeigt den Abschnitt im SailSim: Wind, Wellen und Strom wie vorhergesagt und wie sich das Boot darin verhält." }),
+      make("div", { className: "scroll" }, make("table", {}, make("thead", {}, make("tr", {}, ...["Zeit", "Manöver", "Segel", "Kurs", "Strecke", "Wind", "Wellen", "SailSim"].map((h) => make("th", { textContent: h })))), make("tbody", {}, ...rows, make("tr", {}, make("td", { textContent: at(t.plan!.arrival) }), make("td", { textContent: "Ankunft", colSpan: 7 }))))),
     );
   }
 

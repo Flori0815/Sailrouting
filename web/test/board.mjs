@@ -25,7 +25,7 @@ async function open(url, setup = async () => {}) {
   page.setDefaultTimeout(15_000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.route(/freenauticalchart|openstreetmap/, (r) => r.abort());
+  await page.route(/freenauticalchart|openstreetmap|SailSim/, (r) => r.abort());
   await setup(page);
   await page.goto(url);
   return { page, errors };
@@ -53,7 +53,14 @@ async function onBoard() {
   await view(page, "plan");
   await page.locator("#points select").first().selectOption({ label: "Eigene Position" });
   await until(page, "result", "Ankunft");
-  await page.click("text=Diese Route fahren");
+  // Abschnitt im SailSim: ohne Adresszeile braucht es einen Weg zurück
+  await view(page, "brief");
+  await page.locator("#brief a.sim").first().click();
+  assert.match(await page.getAttribute("#sim iframe", "src"), /SailSim\/\?boot=obrigado#titel=.*&i=0&route=\d+,\d+,\w+,/);
+  await page.click("#sim >> text=Schließen");
+  assert.equal(await page.locator("#sim").count(), 0);
+  await view(page, "plan");
+  await page.click("#result >> text=Diese Route fahren");
   await until(page, "live", "Am Ziel");
   const route = (await get("state")).route;
   assert.ok(route.points.length >= 2);
