@@ -99,7 +99,9 @@ export function startAsk(bench: Omit<Bench, "propose">, helper: ReturnType<typeo
       copy.disabled = false;
     });
     extra.replaceChildren(
-      make("h3", { textContent: "Ohne Schlüssel, mit eurer App" }),
+      make("h3", { textContent: "Ohne Schlüssel, in der Claude-App" }),
+      make("p", { textContent: "In der Claude-App unter Code das Repo Sailrouting öffnen und schreiben, was ihr vorhabt. Claude führt den Router dort selbst aus und schickt einen Link, der den Vorschlag hier öffnet." }),
+      make("h3", { textContent: "Ohne Schlüssel, mit Kopieren" }),
       make("p", { textContent: "Der Auftrag enthält Törn, Wetter und Grenzen. In die App von Claude oder Gemini einfügen, abschicken, Antwort zurückholen." }),
       make("div", { className: "row" }, copy),
       paste,
@@ -127,5 +129,11 @@ export function startAsk(bench: Omit<Bench, "propose">, helper: ReturnType<typeo
     extra,
   );
   void draw();
-  return { refresh: draw };
+  /** Vorschlag aus einem Link */
+  async function offer(p: Proposal) {
+    cards.replaceChildren();
+    await attempt(show(p));
+    cards.scrollIntoView({ block: "start" });
+  }
+  return { refresh: draw, offer };
 }

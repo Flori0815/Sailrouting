@@ -20,7 +20,7 @@ Wetterrouting nur für die Obrigado (Dehler 37 CR). Sucht die schnellste Route a
 
 `tools/chart.py` rechnet die Tiefenkarte (`data/chart.bin.gz`, Zellen von rund 90 m). Nur bei neuen Karten von Hand starten.
 
-Jede Angabe nennt in der Oberfläche Urheber, Weg und Alter (`web/src/origins.ts`). Bedienung und Planungshilfe mit Claude oder Gemini: [docs/plotter.md](docs/plotter.md#bedienen).
+Jede Angabe nennt in der Oberfläche Urheber, Weg und Alter (`web/src/origins.ts`). Claude Code kann den Planer auch ohne Schlüssel selbst ausführen: `/toern` ([Anleitung](.claude/skills/toern/SKILL.md)). Bedienung und Planungshilfe mit Claude oder Gemini: [docs/plotter.md](docs/plotter.md#bedienen).
 
 ## Wie gesucht wird
 

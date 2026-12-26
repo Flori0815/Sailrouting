@@ -6,6 +6,7 @@ import { startAsk } from "./ask.ts";
 import { startBrief } from "./brief.ts";
 import { startFreshness } from "./freshness.ts";
 import { startHelper } from "./helper.ts";
+import { fromLink } from "./link.ts";
 import { startLive } from "./live.ts";
 import type { System } from "./origins.ts";
 import { startLog } from "./log.ts";
@@ -161,4 +162,28 @@ function night(on: boolean) {
 $("night").onclick = () => night(document.documentElement.dataset.theme !== "night");
 night(localStorage.getItem(NIGHT) === "1");
 go(board ? "drive" : "plan");
+
+/** Vorschlag aus einem Link, etwa von Claude: erst ansehen, dann übernehmen */
+async function linked() {
+  if (!location.hash.startsWith("#toern=")) return;
+  const { hash } = location;
+  history.replaceState(null, "", location.pathname + location.search);
+  await attempt(
+    (async () => {
+      const p = (() => {
+        try {
+          return fromLink(hash);
+        } catch {
+          return null;
+        }
+      })();
+      if (!p) throw new Error("Der Link enthält keinen lesbaren Vorschlag");
+      go("plan");
+      await client.ready;
+      await ask.offer(p);
+    })(),
+  );
+}
+addEventListener("hashchange", linked);
+void linked();
 if (system?.version === "Entwicklung") toast("Entwicklungsfassung");

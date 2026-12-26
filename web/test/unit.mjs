@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bearing, departures, duration, gpx, legs, moment, SAILS } from "../src/plan.ts";
+import { bearing, departures, duration, gpx, legs, moment, oneOff, SAILS } from "../src/plan.ts";
 import { flatten, invent, SCENARIO, windAt } from "../src/weather.ts";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { answer, connect, converse, letter, models, places, stamp, TOOLS } from "../src/pilot.ts";
+import { fromLink, toLink } from "../src/link.ts";
 import { digest, origins } from "../src/origins.ts";
 import { along, areas, passages } from "../src/report.ts";
 import { judge, nights, refuges, sun } from "../src/trip.ts";
@@ -284,4 +285,30 @@ test("Ohne Schlüssel: Auftrag hinaus, Antwort herein", async () => {
   assert.throws(() => answer("Leider nicht"), /kein Vorschlag/);
   assert.throws(() => places([{ lat: 40, lon: 5 }, { name: "Marstal" }], 2, 12), /außerhalb/);
   assert.equal(Date.parse(stamp(summer)) / 1000, summer);
+});
+
+test("Vorschlag als Link", () => {
+  const p = { title: "Früh nach Rønne", points: [{ name: "Sassnitz", lat: 54.505, lon: 13.66 }, { name: "Punkt", lat: 55, lon: 14 }], departure: 1_800_000_000, why: ["Wind ü. 10"], risks: [] };
+  const link = new URL(toLink("https://example.org/x/", p));
+  assert.deepEqual(fromLink(link.hash), p);
+  assert.equal(link.search, "");
+  assert.equal(fromLink("#anderes"), null);
+  // Ein fremder Link darf nichts außerhalb der Karte einschleusen
+  assert.throws(() => fromLink(new URL(toLink("https://example.org/", { ...p, points: [{ name: "a", lat: 0, lon: 0 }, p.points[0]] })).hash));
+});
+
+test("Eine Abfahrt ohne Route beendet den Vergleich nicht", () => {
+  // Der Wortlaut kommt aus dem Router: Ändert er sich dort, fällt es hier auf
+  const source = ["route", "search"].map((f) => readFileSync(new URL(`../../router/src/${f}.rs`, import.meta.url), "utf8")).join();
+  for (const [text, single] of [
+    ["Der Strom ist auf einem Teilstück stärker als die Fahrt", true],
+    ["Kein Weg zum Ziel gefunden", true],
+    ["Die Suche ist zu groß geworden", true],
+    ["Die Vorhersage endet vor der Ankunft", false],
+    ["Für die Abfahrt gibt es keine Windvorhersage", false],
+    ["Kein Seeweg mit genug Tiefe", false],
+  ]) {
+    assert.ok(source.includes(text), text);
+    assert.equal(oneOff(text), single, text);
+  }
 });
