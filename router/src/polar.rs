@@ -1,0 +1,232 @@
+//! Fahrt der Obrigado aus `data/polar.json` (SailSim, `sailsim polars`).
+//!
+//! Gleiche Regeln wie `polars/polar.js` dort; `tests/polar.rs` vergleicht beide.
+use crate::geo::{polar, wrap, RAD};
+use serde::Deserialize;
+
+/// g in kn/s, für die Wellen im Strom
+const G: f64 = 9.81 / (1852.0 / 3600.0);
+
+#[derive(Deserialize)]
+struct Sail {
+    id: String,
+    name: String,
+    code0: f64,
+}
+
+#[derive(Deserialize)]
+struct Data {
+    tws: Vec<f64>,
+    twa: Vec<f64>,
+    hs: Vec<f64>,
+    tp: Vec<f64>,
+    wave: Vec<f64>,
+    sails: Vec<Sail>,
+    speed: Vec<f32>,
+    heel: Vec<f32>,
+    leeway: Vec<f32>,
+}
+
+pub struct Polar {
+    data: Data,
+    /// [tws][hs][tp][Segel][twa][Welle][Fahrt, Krängung, Abdrift]: Was zu einem Ort gehört, liegt beisammen
+    table: Vec<f32>,
+    /// Schnellster Wert der Tabelle, kn
+    pub top: f64,
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Limits {
+    pub heel: f64,
+    pub code0_aws: f64,
+    pub code0_awa: [f64; 2],
+    /// Faktor auf den Zusatzwiderstand im Seegang
+    pub wave_drag: f64,
+    /// nicht an Bord
+    pub without: Vec<String>,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self { heel: 25.0, code0_aws: 16.0, code0_awa: [45.0, 110.0], wave_drag: 1.0, without: vec![] }
+    }
+}
+
+/// Seegang, wie ihn das Boot im Wasser sieht
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Sea {
+    pub hs: f64,
+    pub tp: f64,
+    pub from: f64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Performance {
+    pub speed: f64,
+    pub heel: f64,
+    pub leeway: f64,
+    pub sail: usize,
+    /// Kein Segel hält die Grenze der Krängung
+    pub over: bool,
+}
+
+fn cell(x: &[f64], v: f64) -> (usize, f64) {
+    let i = x.partition_point(|a| *a < v).clamp(1, x.len() - 1);
+    (i - 1, ((v - x[i - 1]) / (x[i] - x[i - 1])).clamp(0.0, 1.0))
+}
+
+/// Polare für festen Wind und Seegang: je Segel über Windwinkel und Wellenrichtung
+pub struct Slice<'a> {
+    polar: &'a Polar,
+    limits: &'a Limits,
+    tws: f64,
+    twd: f64,
+    sea: Sea,
+    /// [Segel][twa][Welle] [Fahrt, Krängung, Abdrift]
+    table: Vec<f32>,
+}
+
+impl Polar {
+    pub fn parse(json: &str) -> Result<Self, String> {
+        let mut data: Data = serde_json::from_str(json).map_err(|e| format!("Polare: {e}"))?;
+        let n = [&data.tws, &data.twa, &data.hs, &data.tp, &data.wave].iter().fold(data.sails.len(), |n, a| n * a.len());
+        if data.speed.len() != n || data.heel.len() != n || data.leeway.len() != n {
+            return Err("Polare unvollständig".into());
+        }
+        let top = data.speed.iter().fold(0.0f32, |a, b| a.max(*b)) as f64 / 100.0;
+        let mut table = vec![0.0; 3 * n];
+        let (na, nh, np, nw) = (data.twa.len(), data.hs.len(), data.tp.len(), data.wave.len());
+        let ns = data.sails.len();
+        for i in 0..n {
+            let (w, p, h) = (i % nw, i / nw % np, i / (nw * np) % nh);
+            let (a, t, s) = (i / (nw * np * nh) % na, i / (nw * np * nh * na) % data.tws.len(), i / (nw * np * nh * na * data.tws.len()));
+            let to = 3 * (((((t * nh + h) * np + p) * ns + s) * na + a) * nw + w);
+            table[to] = data.speed[i] / 100.0;
+            table[to + 1] = data.heel[i] / 10.0;
+            table[to + 2] = data.leeway[i] / 10.0;
+        }
+        (data.speed, data.heel, data.leeway) = Default::default();
+        Ok(Self { data, table, top })
+    }
+
+    pub fn sail(&self, i: usize) -> (&str, &str) {
+        self.data.sails.get(i).map_or(("motor", "Motor"), |s| (&s.id, &s.name))
+    }
+
+    /// `tws`, `twd`: Wind über dem Wasser
+    pub fn slice<'a>(&'a self, limits: &'a Limits, tws: f64, twd: f64, sea: Sea) -> Slice<'a> {
+        let d = &self.data;
+        let hs = sea.hs * limits.wave_drag.max(0.0).sqrt();
+        let axes = [cell(&d.tws, tws), cell(&d.hs, hs), cell(&d.tp, sea.tp)];
+        let size = 3 * d.sails.len() * d.twa.len() * d.wave.len();
+        let mut table = vec![0.0f32; size];
+        for corner in 0..8 {
+            let up = [corner & 1, corner >> 1 & 1, corner >> 2];
+            let w = (0..3).map(|k| if up[k] == 1 { axes[k].1 } else { 1.0 - axes[k].1 }).product::<f64>() as f32;
+            if w > 0.0 {
+                let [t, h, p]: [usize; 3] = std::array::from_fn(|k| axes[k].0 + up[k]);
+                let from = ((t * d.hs.len() + h) * d.tp.len() + p) * size;
+                table.iter_mut().zip(&self.table[from..from + size]).for_each(|(out, v)| *out += w * v);
+            }
+        }
+        // Unter dem kleinsten Wind der Tabelle linear bis null
+        let calm = (tws / d.tws[0]).clamp(0.0, 1.0) as f32;
+        if calm < 1.0 {
+            table.iter_mut().step_by(3).for_each(|v| *v *= calm);
+        }
+        Slice { polar: self, limits, tws, twd, sea, table }
+    }
+}
+
+impl Slice<'_> {
+    fn at(&self, sail: usize, a: (usize, f64), w: (usize, f64)) -> [f64; 3] {
+        let nw = self.polar.data.wave.len();
+        let i = (sail * self.polar.data.twa.len() + a.0) * nw + w.0;
+        let (fa, fw) = (a.1 as f32, w.1 as f32);
+        std::array::from_fn(|k| {
+            let row = |i: usize| self.table[3 * i + k] * (1.0 - fw) + self.table[3 * i + 3 + k] * fw;
+            f64::from(row(i) * (1.0 - fa) + row(i + nw) * fa)
+        })
+    }
+
+    /// Ein bestimmtes Segel; `None`, wenn es hier nicht gefahren wird
+    pub fn with(&self, i: usize, track: f64) -> Option<Performance> {
+        let d = &self.polar.data;
+        let twa = wrap(self.twd - track).abs();
+        if twa < d.twa[0] || self.tws <= 0.0 || self.tws > d.tws[d.tws.len() - 1] || i >= d.sails.len() {
+            return None;
+        }
+        self.one(i, twa, cell(&d.twa, twa), cell(&d.wave, wrap(self.sea.from - track).abs()))
+    }
+
+    fn one(&self, i: usize, twa: f64, a: (usize, f64), w: (usize, f64)) -> Option<Performance> {
+        let (s, l) = (&self.polar.data.sails[i], self.limits);
+        if l.without.contains(&s.id) {
+            return None;
+        }
+        let [speed, heel, leeway] = self.at(i, a, w);
+        if s.code0 > 0.0 {
+            let (sin, cos) = (twa * RAD).sin_cos();
+            let (aws, awa) = polar([self.tws * cos + speed, self.tws * sin]);
+            if aws > l.code0_aws || awa < l.code0_awa[0] || awa > l.code0_awa[1] {
+                return None;
+            }
+        }
+        Some(Performance { speed, heel, leeway, sail: i, over: heel > l.heel })
+    }
+
+    /// Schnellstes erlaubtes Segel auf Kurs `track` durchs Wasser
+    pub fn best(&self, track: f64) -> Performance {
+        let d = &self.polar.data;
+        let twa = wrap(self.twd - track).abs();
+        if twa < d.twa[0] || self.tws <= 0.0 || self.tws > d.tws[d.tws.len() - 1] {
+            return Performance { heel: if twa < d.twa[0] { 0.0 } else { 90.0 }, ..Default::default() };
+        }
+        let (a, w) = (cell(&d.twa, twa), cell(&d.wave, wrap(self.sea.from - track).abs()));
+        let mut found: Option<Performance> = None;
+        for p in (0..d.sails.len()).filter_map(|i| self.one(i, twa, a, w)) {
+            let better = found.is_none_or(|b| match (p.over, b.over) {
+                (false, true) => true,
+                (true, false) => false,
+                (false, false) => p.speed > b.speed,
+                (true, true) => p.heel < b.heel || (p.heel == b.heel && p.speed > b.speed),
+            });
+            if better {
+                found = Some(p);
+            }
+        }
+        found.unwrap_or(Performance { heel: 90.0, over: true, ..Default::default() })
+    }
+
+    /// Windwinkel mit der höchsten Fahrt nach Luv und nach Lee
+    pub fn vmg(&self) -> [f64; 2] {
+        let mut best = [(0.0, 45.0), (0.0, 170.0)];
+        let mut test = |twa: f64| {
+            let v = self.best(self.twd - twa).speed * (twa * RAD).cos();
+            for (b, v) in best.iter_mut().zip([v, -v]) {
+                if v > b.0 {
+                    *b = (v, twa);
+                }
+            }
+        };
+        // Am Wind liegt es zwischen 35 und 60°, vor dem Wind oberhalb von 130°
+        (0..13).for_each(|i| test(36.0 + 2.0 * i as f64));
+        (0..11).for_each(|i| test(130.0 + 5.0 * i as f64));
+        best.map(|b| b.1)
+    }
+}
+
+/// Periode im mitbewegten Wasser, tiefes Wasser: ω = σ + σ²U/g. `along`: Strom in Laufrichtung.
+/// Ist der Gegenstrom zu stark, brechen die Wellen; dann gilt die kürzeste, die noch ankommt.
+pub fn period_in_water(tp: f64, along: f64) -> f64 {
+    if along.abs() < 1e-6 {
+        return tp;
+    }
+    let omega = 2.0 * std::f64::consts::PI / tp;
+    let root = 1.0 + 4.0 * along * omega / G;
+    if root < 0.0 {
+        return 0.5 * tp;
+    }
+    2.0 * std::f64::consts::PI / ((root.sqrt() - 1.0) * G / (2.0 * along))
+}

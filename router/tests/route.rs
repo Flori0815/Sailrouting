@@ -1,0 +1,189 @@
+//! Routen gegen Fälle mit bekannter Lösung, auf einer erfundenen Karte ohne echte Orte.
+use router::chart::{Area, Bounds, Chart, Meta, BLOCKED};
+use router::forecast::{self, Forecast, Raster};
+use router::geo::{polar, vector, Pos, Vector};
+use router::polar::{Limits, Polar, Sea};
+use router::route::{Plan, Request, Router};
+use router::search::Settings;
+
+const COLS: usize = 1440;
+const ROWS: usize = 1200;
+/// Karte 7 bis 9 Ost, 54 bis 55 Nord
+fn pos(x: f64, y: f64) -> Pos {
+    Pos { lat: 54.5, lon: 8.0 }.offset([y, x])
+}
+
+/// Wind (kn, woher) und Strom (kn, wohin) je 3 h; `land` in sm ab Kartenmitte
+fn router(wind: &[(f64, f64)], current: (f64, f64), land: impl Fn(f64, f64) -> bool) -> Router {
+    let kn = 1852.0 / 3600.0;
+    let grid = |scale: Vec<f64>, hours: Vec<f64>| forecast::Meta { west: 6.0, south: 53.0, dlon: 4.0, dlat: 3.0, cols: 2, rows: 2, start: 0.0, hours, scale, delta: false };
+    let hours: Vec<f64> = if wind.len() == 1 { vec![0.0, 120.0] } else { (0..wind.len()).map(|i| 3.0 * i as f64).collect() };
+    let vectors: Vec<Vector> = hours.iter().enumerate().map(|(i, _)| wind[i.min(wind.len() - 1)]).map(|(v, from)| vector(v * kn, from + 180.0)).collect();
+    // Stufe 0,1 m/s
+    let bytes = |k: usize| vectors.iter().flat_map(move |v| [(v[k] / 0.1).round() as i8 as u8; 4]).collect::<Vec<u8>>();
+    let mut data = [bytes(1), bytes(0)].concat();
+    data.extend(vec![0u8; 4 * hours.len()]);
+    let mut f = Forecast::default();
+    f.add("wind_near", Raster::new(grid(vec![-0.1, -0.1, 0.1], hours), data).unwrap());
+    let c = vector(current.0 * kn, current.1);
+    let data = [c[1], c[0]].iter().flat_map(|v| [(v / 0.02).round() as i8 as u8; 8]).collect();
+    f.add("current_db", Raster::new(grid(vec![-0.02, -0.02], vec![0.0, 120.0]), data).unwrap());
+    let mut data = vec![60u8; COLS * ROWS];
+    for r in 0..ROWS {
+        for c in 0..COLS {
+            let v = pos(0.0, 0.0).to(Pos { lat: 54.0 + (r as f64 + 0.5) / 1200.0, lon: 7.0 + (c as f64 + 0.5) / 720.0 });
+            if land(v[1], v[0]) || r < 2 || c < 2 || r > ROWS - 3 || c > COLS - 3 {
+                data[r * COLS + c] = 0;
+            }
+        }
+    }
+    let meta = Meta { west: 7.0, south: 54.0, per_lon: 720.0, per_lat: 1200.0, cols: COLS, rows: ROWS };
+    Router::new(Polar::parse(include_str!("../../data/polar.json")).unwrap(), Chart::new(meta, data).unwrap(), f)
+}
+
+fn sail_only() -> Settings {
+    Settings { motor_below: 0.0, harbour: 0.0, tack: 0.0, gybe: 0.0, limits: Limits::default(), ..Default::default() }
+}
+
+fn go(r: &mut Router, points: &[Pos], settings: Settings) -> Plan {
+    r.plan(&Request { points: points.to_vec(), departure: 0.0, settings, zones: vec![], brief: false }).unwrap()
+}
+
+/// Kürzeste Zeit bei gleichmäßigem Wind und Strom: Im mitbewegten Wasser rückt das Ziel um -c·T,
+/// und jede Mischung zweier Kurse ist erlaubt.
+fn exact(tws: f64, twd: f64, current: Vector, d: Vector) -> f64 {
+    let p = Polar::parse(include_str!("../../data/polar.json")).unwrap();
+    let limits = Limits::default();
+    let (air_speed, from) = {
+        let w = vector(tws, twd);
+        polar([w[0] + current[0], w[1] + current[1]])
+    };
+    let sea = Sea { hs: 0.0, tp: 4.0, from: 0.0 };
+    let slice = p.slice(&limits, air_speed, from, sea);
+    let v: Vec<Vector> = (0..720).map(|i| 0.5 * i as f64).map(|t| vector(slice.best(t).speed, t)).collect();
+    // d = T·(c + a·v1 + (1-a)·v2): kleinstes T über alle Paare
+    let mut best = f64::INFINITY;
+    for i in 0..v.len() {
+        for j in i..v.len() {
+            let (a, b) = ([v[i][0] + current[0], v[i][1] + current[1]], [v[j][0] + current[0], v[j][1] + current[1]]);
+            let det = a[0] * b[1] - a[1] * b[0];
+            let (s, t) = if det.abs() < 1e-6 {
+                let k = (a[0] * d[0] + a[1] * d[1]) / (a[0] * a[0] + a[1] * a[1]);
+                if (a[0] * k - d[0]).hypot(a[1] * k - d[1]) > 0.05 { continue }
+                (k, 0.0)
+            } else {
+                ((d[0] * b[1] - d[1] * b[0]) / det, (a[0] * d[1] - a[1] * d[0]) / det)
+            };
+            if s >= -1e-9 && t >= -1e-9 {
+                best = best.min(s + t);
+            }
+        }
+    }
+    best
+}
+
+#[test]
+fn steady_wind_and_current() {
+    for (wind, current) in [
+        ((12.0, 0.0), (0.0, 0.0)),    // halber Wind
+        ((12.0, 270.0), (0.0, 0.0)),  // Kreuz
+        ((14.0, 90.0), (0.0, 0.0)),   // vor dem Wind
+        ((12.0, 270.0), (1.5, 0.0)),  // Kreuz mit Querstrom
+        ((10.0, 200.0), (2.0, 300.0)),
+        ((16.0, 300.0), (1.0, 90.0)),
+    ] {
+        let (a, b) = (pos(15.0, 0.0), pos(-15.0, 0.0));
+        let plan = go(&mut router(&[wind], current, |_, _| false), &[a, b], sail_only());
+        let best = exact(wind.0, wind.1, vector(current.0, current.1), a.to(b));
+        let ratio = plan.arrival / 3600.0 / best;
+        println!("{wind:?} {current:?}: {:.2} h, exakt {best:.2} h, {ratio:.4}; {} Wenden, {} Halsen", plan.arrival / 3600.0, plan.tacks, plan.gybes);
+        // Raster der Testdaten (0,1 m/s) und 0,5° in `exact` machen bis 0,7 % aus
+        assert!((0.993..1.02).contains(&ratio), "{wind:?} {current:?}: {ratio}");
+    }
+}
+
+/// Um das Ende einer Mauer: konstante Fahrt, also der kürzeste Weg
+#[test]
+fn round_a_wall() {
+    let wall = |x: f64, y: f64| x.abs() < 0.3 && y > -20.0 && y < 6.0;
+    let (a, b) = (pos(10.0, 0.0), pos(-10.0, 0.0));
+    let set = Settings { motor_below: 50.0, ..sail_only() };
+    let plan = go(&mut router(&[(1.0, 0.0)], (0.0, 0.0), wall), &[a, b], set);
+    let shortest = 2.0 * 9.7f64.hypot(6.0) + 0.6;
+    println!("{:.2} sm statt {shortest:.2}", plan.distance);
+    assert!((0.995..1.015).contains(&(plan.distance / shortest)));
+    assert!(plan.samples.iter().all(|s| s.sail == "motor"));
+}
+
+/// Kreuz durch eine 1 sm breite Rinne mit Knick, danach ein Hafen hinter einer Mole
+#[test]
+fn beating_up_a_channel() {
+    let land = |x: f64, y: f64| {
+        let middle = if x > 0.0 { 0.0 } else { -0.5 * x };
+        x.abs() < 6.0 && (y - middle).abs() > 0.5
+    };
+    let mut r = router(&[(14.0, 270.0)], (0.0, 0.0), land);
+    let plan = go(&mut r, &[pos(9.0, 0.0), pos(-9.0, 3.0)], Settings { tack: 40.0, ..sail_only() });
+    println!("{:.1} sm, {} Wenden, {:.2} h", plan.distance, plan.tacks, plan.arrival / 3600.0);
+    assert!(plan.tacks >= 8);
+    let b = Bounds { south: 54.1, west: 7.2, north: 54.9, east: 8.8 };
+    let area = Area::new(&r.chart, &r.forecast, b, 2.5, false, &[]);
+    for w in plan.samples.windows(2) {
+        assert!(area.line(w[0].pos, w[1].pos).is_some(), "über Land bei {:?}", w[0].pos);
+    }
+    assert!(area.flags(pos(0.0, 2.0)) & BLOCKED != 0);
+}
+
+/// Dreht der Wind auf der Kreuz, segelt man zuerst zur kommenden Seite: Nordostgang schlägt Gleichstand
+#[test]
+fn uses_a_wind_shift() {
+    let (a, b) = (pos(0.0, -14.0), pos(0.0, 14.0));
+    let shift: Vec<(f64, f64)> = [0.0, 15.0, 30.0, 40.0, 40.0, 40.0, 40.0, 40.0, 40.0].map(|d| (12.0, d)).to_vec();
+    let plan = go(&mut router(&shift, (0.0, 0.0), |_, _| false), &[a, b], sail_only());
+    let steady = exact(12.0, 0.0, [0.0, 0.0], a.to(b));
+    let east = plan.samples.iter().map(|s| a.to(s.pos)[1]).fold(0.0, f64::max);
+    println!("{:.2} h, ohne Dreher {steady:.2} h, bis {east:.1} sm östlich", plan.arrival / 3600.0);
+    assert!(plan.arrival / 3600.0 < 0.95 * steady && east > 3.0);
+}
+
+#[test]
+fn avoids_zones_and_reports_errors() {
+    let zone = vec![pos(-1.0, -8.0), pos(1.0, -8.0), pos(1.0, 4.0), pos(-1.0, 4.0)];
+    let mut r = router(&[(12.0, 0.0)], (0.0, 0.0), |x, y| x < -20.0 && y > 5.0 && !(x > -24.0 && y > 6.0 && y < 9.0));
+    let ask = |points: Vec<Pos>, departure: f64, zones: Vec<Vec<Pos>>| Request { points, departure, settings: sail_only(), zones, brief: true };
+    let free = r.plan(&ask(vec![pos(8.0, 0.0), pos(-8.0, 0.0)], 0.0, vec![])).unwrap();
+    let around = r.plan(&ask(vec![pos(8.0, 0.0), pos(-8.0, 0.0)], 0.0, vec![zone])).unwrap();
+    assert!(around.distance > free.distance + 1.0 && around.arrival > free.arrival);
+    assert!(r.plan(&ask(vec![pos(8.0, 0.0), pos(-8.0, 0.0)], 1e9, vec![])).unwrap_err().contains("Windvorhersage"));
+    let late = r.plan(&ask(vec![pos(8.0, 0.0), pos(-8.0, 0.0)], 119.0 * 3600.0, vec![])).unwrap_err();
+    assert!(late.contains("endet"), "{late}");
+    // Am Ufer: das nächste Wasser
+    let shore = r.plan(&ask(vec![pos(8.0, 0.0), pos(-20.5, 5.5)], 0.0, vec![])).unwrap();
+    assert!(shore.notes.iter().any(|n| n.contains("daneben")), "{:?}", shore.notes);
+}
+
+/// Später ablegen, nie früher ankommen
+#[test]
+fn never_overtaken() {
+    let wind: Vec<(f64, f64)> = (0..30).map(|i| (12.0 + 5.0 * (i as f64).sin(), 200.0 + 60.0 * (0.7 * i as f64).cos())).collect();
+    let mut r = router(&wind, (1.0, 45.0), |_, _| false);
+    let mut last = 0.0;
+    for h in 0..12 {
+        let plan = r
+            .plan(&Request { points: vec![pos(-15.0, -8.0), pos(15.0, 10.0)], departure: 3600.0 * h as f64, settings: sail_only(), zones: vec![], brief: true })
+            .unwrap();
+        assert!(plan.arrival > last - 180.0, "{h} h: {:.0} s früher", last - plan.arrival);
+        last = plan.arrival;
+    }
+}
+
+/// Eine Lücke von 0,1 sm mitten auf der Strecke: Sie muss gefunden werden, auch gegen den Wind
+#[test]
+fn finds_a_gap() {
+    let wall = |x: f64, y: f64| x.abs() < 0.2 && !(y > 3.0 && y < 3.12);
+    for from in [0.0, 270.0] {
+        let plan = go(&mut router(&[(12.0, from)], (0.0, 0.0), wall), &[pos(15.0, 0.0), pos(-15.0, 0.0)], Settings { harbour: 0.5, ..sail_only() });
+        println!("Wind {from}: {:.1} sm, {:.2} h, Motor {:.2} h", plan.distance, plan.arrival / 3600.0, plan.motor_hours);
+        assert!(plan.motor_hours < 0.5);
+    }
+}
