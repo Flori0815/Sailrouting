@@ -1,5 +1,5 @@
 /**
- * Bedient die Seite wie an Bord: echter Server im Übungsbetrieb, dazu die Homepage mit einem nachgestellten GitHub.
+ * Bedient die Seite wie an Bord: echter Server in der Simulation, dazu die Homepage mit einem nachgestellten GitHub.
  *   BORD=../bord/target/debug/bord node test/board.mjs [ordner für Bilder]
  * Mit SAILSIM=<web/dist> und ORC=<Ordner der Tabellen> läuft auch der echte SailSim, sonst ein Platzhalter.
  */
@@ -61,10 +61,10 @@ async function onBoard() {
   assert.match(await page.textContent("#live"), /Fahrt ü. Grund\d+,\d/);
 
   // Ein Tipp auf den Wert zeigt seine Quelle
-  assert.match(await page.textContent("#origins"), /GPS\s*Übung/);
+  assert.match(await page.textContent("#origins"), /GPS\s*Simulation/);
   // Der Finger liegt länger als eine Sekunde, solange kommen neue Werte: Der Klick muss trotzdem ankommen
   await page.locator("#live .gauge", { hasText: "Wassertiefe" }).click({ delay: 1500 });
-  assert.match(await page.locator("#sheet details[open]").textContent(), /Tiefe.*Übungsbetrieb: ausgedachte Fahrt/);
+  assert.match(await page.locator("#sheet details[open]").textContent(), /Tiefe.*Simulation, nicht euer Boot/);
   await page.click("#sheet >> text=Schließen");
 
   // Törn planen und an den Plotter geben
@@ -141,6 +141,28 @@ async function onBoard() {
   await page.waitForFunction(() => /tief/i.test(document.getElementById("alarms").textContent), null, { timeout: 10_000 });
   assert.equal((await get("config")).limits.depth, 20);
   await picture(page, "mehr");
+
+  // Simulation beenden: Alles Erfundene ist weg, dann neu starten und eine Kollision auslösen
+  await page.click("#simulation >> text=Beenden");
+  await page.locator("#simulation").waitFor({ state: "hidden" });
+  await page.locator("#setup button", { hasText: "Simulation starten" }).waitFor({ state: "attached" });
+  const calm = await get("state");
+  assert.deepEqual([calm.simulation, calm.values.pos, calm.ships.length, (await get("log")).length], [null, null, 0, 0]);
+  await view(page, "drive");
+  await view(page, "setup");
+  await page.locator("#setup summary", { hasText: "Verteilen und aufzeichnen" }).click();
+  await until(page, "setup", "Port 10110");
+  await page.locator("#setup summary", { hasText: "Simulation" }).click();
+  await page.locator("#setup").getByLabel(/Wind, kn/).fill("24");
+  await picture(page, "simulation");
+  await page.click("#setup >> text=Simulation starten");
+  await until(page, "simulation", "nicht euer Boot");
+  await until(page, "live", "Segel:");
+  assert.equal((await get("state")).simulation.wind, 24);
+  await page.click("#simulation >> text=Kollision");
+  await until(page, "alarms", "GEGNER UEBUNG");
+  await picture(page, "kollision");
+  await view(page, "setup");
 
   // Update auf Knopfdruck; den Updatedienst spielt der Test
   await page.locator("#setup summary", { hasText: "Programm und Updates" }).click();

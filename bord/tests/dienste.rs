@@ -1,5 +1,6 @@
 use axum::Router;
 use bord::logbook::{Draft, Logbook};
+use bord::nmea::sentence;
 use bord::sources::Source;
 use bord::state::Values;
 use bord::store::{Config, Tiles, Track};
@@ -10,6 +11,9 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::TcpStream;
+use tokio::time::timeout;
 use tower_http::services::ServeDir;
 
 fn draft(text: &str) -> Draft {
@@ -139,7 +143,7 @@ async fn server_with_demo() {
     fs::create_dir_all(data.join("charts")).unwrap();
     chart(&data.join("charts/fnc-de.mbtiles"));
     // Als hätte jemand die Karten gerade geprüft: Der Test soll nichts aus dem Netz laden
-    fs::write(data.join("config.json"), r#"{"chartDays":0}"#).unwrap();
+    fs::write(data.join("config.json"), r#"{"chartDays":0,"share":0}"#).unwrap();
     let app = App::new(data, web, home).unwrap();
     use_sources(&app, vec![Source::Demo]);
     app.spawn();
@@ -153,7 +157,7 @@ async fn server_with_demo() {
     assert!(!s["ships"].as_array().unwrap().is_empty());
     let sys: Value = serde_json::from_str(&get("/api/system").await).unwrap();
     assert_eq!((&sys["forecast"], &sys["charts"]["fnc-de"]["minzoom"]), (&json!({ "made": 2000.0, "shipped": false }), &json!("8")), "{sys}");
-    assert_eq!(s["sensors"]["apparent"]["from"], "Übungsbetrieb");
+    assert_eq!(s["sensors"]["apparent"]["from"], "Simulation");
     assert_eq!(get("/forecast/wind_near.bin.gz").await, "neu");
     assert_eq!(http.get(format!("{at}/charts/fnc-de/8/135/80.png")).send().await.unwrap().status(), 200);
     assert_eq!(http.get(format!("{at}/charts/fnc-de/8/135/81.png")).send().await.unwrap().status(), 204);
@@ -177,6 +181,106 @@ async fn server_with_demo() {
     assert_eq!(send("PUT", "/api/anchor", json!({ "radius": 40 }), None).await, 200);
     let s: Value = serde_json::from_str(&get("/api/state").await).unwrap();
     assert!(s["steer"]["distance"].as_f64().unwrap() > 1.0 && s["anchorDistance"].as_f64().unwrap() < 40.0);
+}
+
+/// Vom Gateway über den Plotter zu einem anderen Programm, in die Aufzeichnung und von dort zurück
+#[tokio::test(flavor = "multi_thread")]
+async fn shares_records_and_plays() {
+    let free = |l: std::net::TcpListener| l.local_addr().unwrap().port();
+    let port = free(std::net::TcpListener::bind("0.0.0.0:0").unwrap());
+    let gateway = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = gateway.local_addr().unwrap().to_string();
+    let good = sentence('$', "GPGLL,5500.0000,N,01100.0000,E,120000,A").trim().to_string();
+    let speak = good.clone();
+    tokio::spawn(async move {
+        loop {
+            let mut s = gateway.accept().await.unwrap().0;
+            let text = format!("\\s:gw*00\\{speak}\r\n$GPGLL,kaputt*00\r\nUnsinn\r\n");
+            tokio::spawn(async move {
+                while s.write_all(text.as_bytes()).await.is_ok() {
+                    tokio::time::sleep(Duration::from_millis(100)).await
+                }
+            });
+        }
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    fs::create_dir_all(&data).unwrap();
+    let sources = json!([{ "kind": "tcp", "address": address }, { "kind": "tcp", "address": format!("127.0.0.1:{port}") }]);
+    fs::write(data.join("config.json"), json!({ "chartDays": 0, "charts": [], "share": port, "sources": sources }).to_string()).unwrap();
+    let app = App::new(data.clone(), dir.path().join("web"), "http://127.0.0.1:9".into()).unwrap();
+    app.spawn();
+    let at = serve(routes(app)).await;
+    let http = bord::feeds::client();
+    let get = async |p: &str| serde_json::from_str::<Value>(&http.get(format!("{at}{p}")).send().await.unwrap().text().await.unwrap()).unwrap();
+    let send = async |m: &str, p: &str, body: Value| {
+        http.request(m.parse().unwrap(), format!("{at}{p}")).header("content-type", "application/json").body(body.to_string()).send().await.unwrap().status().as_u16()
+    };
+    let wait = Duration::from_millis;
+    tokio::time::sleep(wait(1000)).await;
+
+    // Nur gültige Sätze, unverändert; was der Teilnehmer schickt, kommt nirgends an
+    let mut other = BufReader::new(TcpStream::connect(("127.0.0.1", port)).await.unwrap());
+    other.write_all(sentence('$', "IIDPT,1.0,0").as_bytes()).await.unwrap();
+    for _ in 0..5 {
+        let mut l = String::new();
+        timeout(wait(5000), other.read_line(&mut l)).await.unwrap().unwrap();
+        assert_eq!(l, format!("{good}\r\n"));
+    }
+    let sys = get("/api/system").await;
+    assert_eq!(sys["share"], json!({ "port": port, "clients": 1, "error": null }));
+    let real = get("/api/state").await;
+    assert_eq!((&real["values"]["depth"], &real["values"]["pos"]["lat"], &real["simulation"]), (&Value::Null, &json!(55.0), &Value::Null));
+    let track = get("/api/track").await["points"].as_array().unwrap().len();
+    assert!(track > 0);
+
+    // Simulation: Die Instrumente schweigen, der Teilnehmer bekommt die erfundenen Sätze
+    assert_eq!(send("PUT", "/api/anchor", json!({ "radius": 40 })).await, 200);
+    assert_eq!(send("PUT", "/api/simulation", json!({})).await, 400, "nicht bei Ankerwache");
+    assert_eq!(send("DELETE", "/api/anchor", json!({})).await, 200);
+    assert_eq!(send("POST", "/api/simulation/gust", json!({})).await, 400);
+    assert_eq!(send("PUT", "/api/simulation", json!({ "speed": 99 })).await, 400);
+    assert_eq!(send("PUT", "/api/simulation", json!({ "wind": 20 })).await, 200);
+    tokio::time::sleep(wait(2500)).await;
+    let s = get("/api/state").await;
+    assert_eq!(s["simulation"], json!({ "replay": null, "wind": 20.0, "from": 250.0, "speed": 5.8, "rate": 1, "over": false }));
+    assert!(s["values"]["pos"]["lat"].as_f64().unwrap() < 54.6, "{s}");
+    let mut l = String::new();
+    while !l.contains("RMC") {
+        l.clear();
+        timeout(wait(5000), other.read_line(&mut l)).await.unwrap().unwrap();
+    }
+    assert!(l.contains(",S*"));
+    assert_eq!(send("PUT", "/api/route", json!({ "name": "Test", "points": [{ "lat": 54.5, "lon": 10.3 }, { "lat": 54.6, "lon": 10.3 }] })).await, 200);
+    assert_eq!(send("POST", "/api/log", json!({ "type": "motor", "text": "Geübt" })).await, 200);
+    tokio::time::sleep(wait(1500)).await;
+    let s = get("/api/state").await;
+    assert!((s["values"]["pos"]["lat"].as_f64().unwrap() - 54.5).abs() < 0.01, "beginnt am Anfang der Route: {s}");
+    assert_eq!(get("/api/log").await.as_array().unwrap().len(), 1);
+
+    // Danach ist nichts davon übrig
+    assert_eq!(send("DELETE", "/api/simulation", json!({})).await, 200);
+    tokio::time::sleep(wait(1200)).await;
+    let s = get("/api/state").await;
+    assert_eq!((&s["values"]["pos"]["lat"], &s["route"], &s["ships"], &s["simulation"]), (&json!(55.0), &Value::Null, &json!([]), &Value::Null));
+    assert_eq!(get("/api/log").await, json!([]));
+    assert!(get("/api/track").await["points"].as_array().unwrap().iter().all(|p| p["lat"] == 55.0));
+    assert!(!data.join("simulation").exists());
+    let sys = get("/api/system").await;
+    assert_eq!(sys["status"][format!("TCP 127.0.0.1:{port}")]["error"], "Das ist der Plotter selbst", "{sys}");
+
+    // Die Aufzeichnung kennt nur die Instrumente und lässt sich abspielen
+    let list = get("/api/recordings").await;
+    let name = list["list"].as_array().unwrap().last().unwrap()["name"].as_str().unwrap().to_string();
+    let lines: Vec<_> = bord::record::read(&data.join("nmea").join(&name)).unwrap().collect();
+    assert!(lines.len() > 5 && lines.iter().all(|l| l.1 == good));
+    assert_eq!(http.get(format!("{at}/api/recordings/{name}")).send().await.unwrap().bytes().await.unwrap()[..2], [0x1f, 0x8b]);
+    assert_eq!(http.get(format!("{at}/api/recordings/..%2Fconfig.json")).send().await.unwrap().status(), 404);
+    assert_eq!(send("PUT", "/api/simulation", json!({ "replay": "fehlt.nmea.gz" })).await, 400);
+    assert_eq!(send("PUT", "/api/simulation", json!({ "replay": name, "rate": 20 })).await, 200);
+    tokio::time::sleep(wait(2000)).await;
+    let s = get("/api/state").await;
+    assert_eq!((&s["values"]["pos"]["lat"], &s["simulation"]["over"], &s["sensors"]["position"]["from"]), (&json!(55.0), &json!(true), &json!("Simulation")), "{s}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

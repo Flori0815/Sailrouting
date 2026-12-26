@@ -16,7 +16,7 @@ Ein Raspberry Pi 5 mit Touchscreen zeigt Seekarte, Instrumente, AIS, Törnplaner
 4. Unter „Boot“ das Gateway eintragen, zum Beispiel `192.168.1.1:1000`. „Bordnetz absuchen“ findet es oft selbst. Die Adresse steht in der Oberfläche des Gateways, üblich sind Port 10110 oder 1000.
 5. Die Seekarte (rund 550 MB) lädt beim ersten Mal von selbst. Das am besten zu Hause erledigen.
 
-Zum Ausprobieren ohne Boot gibt es unter „Boot“ den Übungsbetrieb.
+Zum Ausprobieren ohne Boot gibt es die [Simulation](#simulation).
 
 ## Bedienen
 
@@ -35,6 +35,33 @@ Oben rechts steht immer, wie alt Wetter, GPS und Karte sind. Antippen zeigt zu j
 **Expertenmodus:** Schalter unten in „Planen“ und in „Boot“, je Gerät gemerkt. Er zeigt zusätzlich Zwischenpunkte, eigene Grenzen, Sperrflächen, Wetterebenen, Isochronen, alle Messwerte, Polare, GPX, erfundenes Wetter und die ganze Einrichtung. Eigene Grenzen und Sperrflächen gelten auch ohne ihn weiter; dann steht es beim Ergebnis dabei.
 
 **Abschnitt im SailSim:** Im Überblick steht unter „Schlag für Schlag“ zu jedem Abschnitt „Ansehen“. Der [SailSim](https://flori0815.github.io/SailSim/) zeigt dann Wind, Wellen und Strom wie vorhergesagt und das Boot mit den geplanten Segeln, daneben Fahrt und Krängung aus Plan und Simulation. Von dort geht es zum nächsten Abschnitt oder in die Böe. An Bord läuft er ohne Internet: Er kommt mit dem Paket, nur die Segeltabellen der ORC holt der Pi beim ersten Mal selbst von der Quelle (Rechte unklar, darum nicht im Paket). Neue Fassungen des SailSim kommen spätestens nach einem Tag mit dem nächsten Update. Unter Motor zeigt er das Boot unter Segeln, einen Motor kennt er nicht.
+
+## Daten verteilen
+
+Der Pi reicht alle gültigen NMEA-Sätze der Instrumente unverändert weiter: per **TCP an Port 10110** (`obrigado.local:10110`), an bis zu 32 Programme zugleich. In OpenCPN heißt das Netzwerkverbindung, TCP, Eingang; AvNav und die üblichen Navi-Apps fragen nach Adresse und Port. Es geht nur in eine Richtung: Was ein Programm zurückschickt, verwirft der Pi, an die Instrumente kommt nichts. Senden mehrere Quellen dasselbe, gehen auch die doppelten Sätze hinaus. Abschalten: „Boot“, Expertenmodus, „Verteilen und aufzeichnen“.
+
+## Aufzeichnen
+
+Alle Sätze der Instrumente landen gepackt unter `nmea/` im Datenordner, jeder mit seiner Zeit als TAG-Block (`\c:<Millisekunden>*hh\$…`). Je Start und spätestens alle 6 h beginnt eine Datei. Zusammen belegen sie höchstens rund 2 GB, dann weicht die älteste. Geht der Strom aus, fehlt höchstens etwa die letzte halbe Minute. Unter „Verteilen und aufzeichnen“ lassen sie sich abspielen und laden.
+
+Die Dateien enthalten eure Wege und eure MMSI. Sie bleiben auf dem Pi und gehen nicht in den Abgleich; nicht öffentlich weitergeben. Der Track für das Logbuch läuft davon unabhängig.
+
+## Simulation
+
+„Boot“, Expertenmodus, „Simulation“. Ein ausgedachtes Boot schickt NMEA-Sätze wie die Instrumente, der Plotter liest sie auf demselben Weg wie an Bord. Es fährt die aktive Route ab, auch eine, die ihr erst während der Simulation startet, und ohne Route eine Runde vor Kiel. Wind, Fahrt und Zeitraffer (5- und 20-fach) lassen sich auch währenddessen ändern. Im gelben Streifen oben gibt es dazu:
+
+| Knopf | was passiert |
+|---|---|
+| Böe | 1 min lang anderthalbfacher Wind |
+| Flach | 1 min lang 1,2 m Tiefe, also Tiefenalarm |
+| Kollision | ein Schiff von Steuerbord vorn, Begegnung in 6 min |
+| GPS weg | 40 s keine Position |
+
+Solange die Simulation läuft, schweigen die echten Instrumente. Sie startet darum nur, wenn das Boot liegt und weder Ankerwache noch MOB an sind. Route, Track, Logbuch und Alarme der Übung verschwinden mit „Beenden“ oder einem Neustart; aufgezeichnet wird sie nicht. Gespeicherte Routen und Einstellungen sind die echten.
+
+**Vorsicht mit anderen Geräten:** Programme am Verteiler bekommen die erfundenen Werte auch, das ist zum Testen so gewollt. Ihr RMC-Satz trägt die Kennung `S` für Simulator, darauf verlassen sollte man sich nicht: Ein Programm muss sie nicht anzeigen. Eine abgespielte Aufzeichnung geht ohne Kennung hinaus, mit ihren alten Zeiten.
+
+Die Fahrt hängt nicht vom Wind ab, und das Boot fährt auch gegen den Wind. Wie es segelt, zeigt der SailSim.
 
 ## Planen mit Claude
 
@@ -69,13 +96,13 @@ Das Änderungsprotokoll schreibt das Release selbst: die erste Zeile jedes Commi
 - Voreinstellung der Alarme, unter „Boot“ änderbar: Tiefe unter 2,5 m, Schiff näher als 0,3 sm innerhalb von 12 min, Wegpunkt erreicht bei 0,05 sm. Das sind Setzungen.
 - Werte, die 10 s ausbleiben, verschwinden aus der Anzeige.
 - „Polare“ ist die Fahrt aus der Simulation für den gemessenen Wind und die vorhergesagten Wellen. Bei Wellen von der Seite und von achtern bremst sie vermutlich zu wenig.
-- Der Plotter sendet nichts an den Autopiloten und nichts ins Bordnetz.
+- Der Plotter sendet nichts an den Autopiloten und nichts an die Instrumente.
 - Im Bordnetz gibt es keine Anmeldung: Wer im WLAN ist, kann alles bedienen, auch die Planungshilfe auf eure Rechnung.
 - Ton kommt aus dem Gerät, das die Seite zeigt. Handys spielen ihn erst nach einer Berührung ab und nur bei eingeschaltetem Bildschirm.
 
 ## Aufbau
 
-`bord/` ist der Server in Rust: NMEA 0183 und AIS lesen, Lage und Alarme, Track, Karten, Logbuch, Update. `web/` ist die Oberfläche in TypeScript und dieselbe wie auf der Homepage; der Törnplaner rechnet mit `router/` im Browser.
+`bord/` ist der Server in Rust: NMEA 0183 und AIS lesen, verteilen und aufzeichnen, Lage und Alarme, Track, Karten, Logbuch, Update. `web/` ist die Oberfläche in TypeScript und dieselbe wie auf der Homepage; der Törnplaner rechnet mit `router/` im Browser.
 
 ```sh
 cd web && npm run build && cd ../bord

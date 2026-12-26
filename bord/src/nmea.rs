@@ -45,6 +45,15 @@ pub fn sentence(start: char, body: &str) -> String {
     format!("{start}{body}*{:02X}\r\n", checksum(body))
 }
 
+/// Der Satz ohne Vorspann und Zeilenende, wenn seine Prüfsumme stimmt
+pub fn valid(line: &str) -> Option<&str> {
+    // Manche Gateways stellen einen Block \…\ davor, und darin steht nie $ oder !
+    let line = &line[line.find(['$', '!'])?..];
+    let (body, sum) = line.get(1..)?.split_once('*')?;
+    let end = body.len() + 4;
+    (u8::from_str_radix(sum.get(..2)?, 16).ok()? == checksum(body)).then(|| &line[..end])
+}
+
 /// Tage seit 1970 (Hinnant, days_from_civil)
 pub fn days(y: i64, m: i64, d: i64) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
@@ -82,13 +91,8 @@ pub struct Reader {
 impl Reader {
     /// Eine Zeile lesen. Ohne gültige Prüfsumme zählt sie nicht.
     pub fn read(&mut self, line: &str) -> Option<Message> {
-        // Manche Gateways stellen einen Block \…\ davor
-        let line = line.trim();
-        let line = &line[line.find(['$', '!'])?..];
-        let (body, sum) = line.get(1..)?.split_once('*')?;
-        if u8::from_str_radix(sum.get(..2)?, 16).ok()? != checksum(body) {
-            return None;
-        }
+        let line = valid(line)?;
+        let body = &line[1..line.len() - 3];
         let f: Vec<&str> = body.split(',').collect();
         let get = |i: usize| f.get(i).copied().unwrap_or("");
         let num = |i: usize| get(i).parse::<f64>().ok().filter(|v| v.is_finite());

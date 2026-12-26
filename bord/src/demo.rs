@@ -1,57 +1,249 @@
-//! Übungsbetrieb ohne Boot: NMEA-Sätze einer Fahrt aus der Kieler Förde, mit drei AIS-Zielen.
+//! Simulation: ein ausgedachtes Boot, das die aktive Route abfährt und dabei NMEA-Sätze schickt wie die
+//! Instrumente an Bord, oder eine Aufzeichnung noch einmal. Solange sie läuft, schweigen die echten Quellen,
+//! und Track und Logbuch bleiben unberührt (`web.rs`).
 use crate::ais::encode;
-use crate::geo::{turn, Pos};
+use crate::geo::{turn, wrap, Pos};
 use crate::nmea::sentence;
+use crate::web::App;
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use std::time::Duration;
 
+pub const LABEL: &str = "Simulation";
+/// Ohne Route: eine Runde vor Kiel
 const PATH: [(f64, f64); 5] = [(54.4205, 10.2010), (54.4600, 10.2450), (54.4720, 10.3200), (54.4550, 10.5000), (54.4205, 10.2010)];
+/// Missweisung, Grad Ost; gesetzt
+const VARIATION: f64 = 4.5;
 
-/// Sätze zur Sekunde `t` nach dem Start; `clock` ist Unixzeit
-pub fn sentences(t: f64, clock: f64) -> Vec<String> {
-    let points: Vec<Pos> = PATH.iter().map(|p| Pos { lat: p.0, lon: p.1 }).collect();
-    let wobble = |period: f64| (t / period * std::f64::consts::TAU).sin();
-    let sog = 5.8 + 0.4 * wobble(47.0);
-    let total: f64 = points.windows(2).map(|p| p[0].distance(p[1])).sum();
-    let mut left = (5.8 * t / 3600.0) % total;
-    let mut leg = 0;
-    while left > points[leg].distance(points[leg + 1]) {
-        left -= points[leg].distance(points[leg + 1]);
-        leg += 1;
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Setup {
+    /// Name der Aufzeichnung, sonst fährt das ausgedachte Boot
+    pub replay: Option<String>,
+    /// Wahrer Wind, kn und Grad
+    pub wind: f64,
+    pub from: f64,
+    /// Fahrt, kn. Sie hängt nicht vom Wind ab: Wie das Boot segelt, zeigt der SailSim
+    pub speed: f64,
+    /// Zeitraffer
+    pub rate: u32,
+}
+
+impl Default for Setup {
+    fn default() -> Self {
+        Self { replay: None, wind: 13.0, from: 250.0, speed: 5.8, rate: 1 }
     }
-    let cog = points[leg].bearing(points[leg + 1]);
-    let pos = points[leg].moved(cog, left);
-    let heading = turn(cog + 2.0 * wobble(9.0));
-    let (tws, twd) = (13.0 + 2.0 * wobble(61.0), 250.0 + 6.0 * wobble(83.0));
-    let twa = (twd - heading).to_radians();
-    let (x, y) = (tws * twa.cos() + sog, tws * twa.sin());
-    let (awa, aws) = (turn(y.atan2(x).to_degrees()), x.hypot(y));
-    let seconds = clock.rem_euclid(86_400.0) as u32;
-    let hms = format!("{:02}{:02}{:02}.00", seconds / 3600, seconds / 60 % 60, seconds % 60);
-    let (y, m, d) = date(clock);
-    let place = |p: Pos| format!("{:02}{:07.4},N,{:03}{:07.4},E", p.lat as u32, p.lat.fract() * 60.0, p.lon as u32, p.lon.fract() * 60.0);
-    let mut out: Vec<String> = [
-        format!("GPRMC,{hms},A,{},{sog:.1},{cog:.1},{d:02}{m:02}{:02},4.5,E,A", place(pos), y % 100),
-        format!("IIHDG,{:.1},,,4.5,E", turn(heading - 4.5)),
-        format!("IIVHW,,T,{:.1},M,{:.2},N,,K", turn(heading - 4.5), sog - 0.2),
-        format!("IIDPT,{:.1},0.4", 9.0 + 5.0 * wobble(700.0)),
-        format!("IIMWV,{awa:.1},R,{aws:.1},N,A"),
-        "IIMTW,14.2,C".to_string(),
-        format!("IIVLW,{:.1},N,{:.2},N", 1200.0 + 5.8 * t / 3600.0, 5.8 * t / 3600.0),
-    ]
-    .iter()
-    .map(|b| sentence('$', b))
-    .collect();
-    let ships = [
-        (211_000_001, "FAEHRE UEBUNG", 54.50, 10.27, 14.0, 190.0),
-        (211_000_002, "SEGLER UEBUNG", 54.44, 10.27, 5.0, 300.0),
-        (211_000_003, "ANKERLIEGER", 54.455, 10.29, 0.0, 0.0),
-    ];
-    for (i, (mmsi, name, lat, lon, sog, cog)) in ships.into_iter().enumerate() {
-        if t as usize % 6 == 2 * i {
-            // Alle halbe Stunde von vorn
-            out.extend(encode(mmsi, Pos { lat, lon }.moved(cog, sog * (t % 1800.0) / 3600.0), sog, cog, name));
+}
+
+impl Setup {
+    pub fn check(&self) -> Result<(), String> {
+        let good = (0.0..=60.0).contains(&self.wind) && (0.0..=360.0).contains(&self.from) && (0.0..=12.0).contains(&self.speed) && [1, 5, 20].contains(&self.rate);
+        if good {
+            Ok(())
+        } else {
+            Err("Wind bis 60 kn, Fahrt bis 12 kn, Zeitraffer 1, 5 oder 20".into())
         }
     }
-    out
+}
+
+/// Was sich zum Üben auslösen lässt
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Event {
+    Gust,
+    Shallow,
+    Collision,
+    Gps,
+}
+
+struct Other {
+    mmsi: u32,
+    name: &'static str,
+    pos: Pos,
+    sog: f64,
+    cog: f64,
+}
+
+pub struct Boat {
+    pub pos: Pos,
+    clock: f64,
+    heading: f64,
+    sog: f64,
+    log: f64,
+    ships: Vec<Other>,
+    /// Ausgaben seit dem Start, etwa eine je Sekunde
+    beat: u32,
+    /// Bis zu welcher Ausgabe Böe, Flach und GPS-Ausfall dauern
+    until: [u32; 3],
+    /// Nächster Punkt der Runde
+    round: usize,
+}
+
+/// (Abstand, Peilung, Fahrt, Kurs) der anderen Schiffe beim Erscheinen, sm und kn
+const OTHERS: [(u32, &str, f64, f64, f64, f64); 3] =
+    [(211_000_001, "FAEHRE UEBUNG", 4.5, 40.0, 14.0, 190.0), (211_000_002, "SEGLER UEBUNG", 2.5, 60.0, 5.0, 300.0), (211_000_003, "ANKERLIEGER", 3.0, 55.0, 0.0, 0.0)];
+
+impl Boat {
+    pub fn new(pos: Pos, clock: f64) -> Self {
+        Self { pos, clock, heading: f64::NAN, sog: 0.0, log: 0.0, ships: vec![], beat: 0, until: [0; 3], round: 1 }
+    }
+
+    pub fn home() -> Pos {
+        Pos { lat: PATH[0].0, lon: PATH[0].1 }
+    }
+
+    /// Das nächste Ziel der Runde vor Kiel
+    pub fn round(&mut self) -> Pos {
+        let at = |i: usize| Pos { lat: PATH[i].0, lon: PATH[i].1 };
+        if self.pos.distance(at(self.round)) < 0.05 {
+            self.round = self.round % (PATH.len() - 1) + 1;
+        }
+        at(self.round)
+    }
+
+    pub fn cause(&mut self, e: Event) {
+        match e {
+            Event::Gust => self.until[0] = self.beat + 60,
+            Event::Shallow => self.until[1] = self.beat + 60,
+            Event::Gps => self.until[2] = self.beat + 40,
+            Event::Collision => {
+                // In 6 min am selben Ort, kommt von Steuerbord vorn
+                let cog = turn(self.heading - 110.0);
+                let pos = self.pos.moved(self.heading, self.sog * 0.1).moved(cog + 180.0, 0.8);
+                self.ships.retain(|s| s.mmsi != 211_000_009);
+                self.ships.push(Other { mmsi: 211_000_009, name: "GEGNER UEBUNG", pos, sog: 8.0, cog });
+            }
+        }
+    }
+
+    /// Eine Ausgabe weiter, also `rate` Sekunden Fahrt. `target`: Ziel und ob es das letzte ist
+    pub fn step(&mut self, setup: &Setup, target: Option<(Pos, bool)>) -> Vec<String> {
+        self.beat += 1;
+        let t = f64::from(self.beat);
+        let wobble = |period: f64| (t / period * std::f64::consts::TAU).sin();
+        for _ in 0..setup.rate {
+            self.clock += 1.0;
+            for s in &mut self.ships {
+                s.pos = s.pos.moved(s.cog, s.sog / 3600.0);
+            }
+            let way = setup.speed / 3600.0;
+            self.sog = 0.0;
+            let Some((to, last)) = target else { continue };
+            let left = self.pos.distance(to);
+            if last && left <= way.max(0.02) {
+                continue;
+            }
+            let course = self.pos.bearing(to);
+            // Dreht 6° je Sekunde: rund 30 m Drehkreis bei 6 kn
+            self.heading = if self.heading.is_nan() { course } else { turn(self.heading + wrap(course - self.heading).clamp(-6.0, 6.0)) };
+            self.pos = self.pos.moved(self.heading, way);
+            self.log += way;
+            self.sog = setup.speed;
+        }
+        if self.heading.is_nan() {
+            self.heading = 0.0;
+        }
+        // Wer aus der Nähe ist, taucht neu auf
+        for (mmsi, name, distance, bearing, sog, cog) in OTHERS {
+            if !self.ships.iter().any(|s| s.mmsi == mmsi && s.pos.distance(self.pos) < 7.0) {
+                self.ships.retain(|s| s.mmsi != mmsi);
+                self.ships.push(Other { mmsi, name, pos: self.pos.moved(turn(self.heading + bearing), distance), sog, cog });
+            }
+        }
+        let on = self.until.map(|u| self.beat < u);
+        let sog = if self.sog > 0.0 { (self.sog + 0.3 * wobble(47.0)).max(0.0) } else { 0.0 };
+        let cog = self.heading;
+        let heading = turn(cog + 2.0 * wobble(9.0));
+        let (tws, twd) = (setup.wind * if on[0] { 1.5 } else { 1.0 + 0.1 * wobble(61.0) }, setup.from + 6.0 * wobble(83.0));
+        let twa = (twd - heading).to_radians();
+        let (x, y) = (tws * twa.cos() + sog, tws * twa.sin());
+        let (awa, aws) = (turn(y.atan2(x).to_degrees()), x.hypot(y));
+        let seconds = self.clock.rem_euclid(86_400.0) as u32;
+        let hms = format!("{:02}{:02}{:02}.00", seconds / 3600, seconds / 60 % 60, seconds % 60);
+        let (y, m, d) = date(self.clock);
+        let compass = turn(heading - VARIATION);
+        let mut list = vec![
+            format!("IIHDG,{compass:.1},,,{VARIATION:.1},E"),
+            format!("IIVHW,,T,{compass:.1},M,{:.2},N,,K", (sog - 0.2).max(0.0)),
+            format!("IIDPT,{:.1},0.4", if on[1] { 0.8 } else { 9.0 + 5.0 * wobble(700.0) }),
+            format!("IIMWV,{awa:.1},R,{aws:.1},N,A"),
+            "IIMTW,14.2,C".to_string(),
+            format!("IIVLW,{:.1},N,{:.2},N", 1200.0 + self.log, self.log),
+        ];
+        if !on[2] {
+            // S am Ende heißt in NMEA „Simulator“: So erkennen auch andere Programme die Übung
+            list.insert(0, format!("GPRMC,{hms},A,{},{sog:.1},{cog:.1},{d:02}{m:02}{:02},{VARIATION:.1},E,S", place(self.pos), y % 100));
+        }
+        let mut out: Vec<String> = list.iter().map(|b| sentence('$', b)).collect();
+        for (i, s) in self.ships.iter().enumerate() {
+            if self.beat as usize % 6 == i % 6 {
+                out.extend(encode(s.mmsi, s.pos, s.sog, s.cog, s.name));
+            }
+        }
+        out
+    }
+}
+
+/// Breite und Länge, wie NMEA sie schreibt: Grad und Minuten ohne Trennung
+fn place(p: Pos) -> String {
+    let part = |v: f64, width: usize, side: [char; 2]| {
+        // Erst runden, sonst entstehen 60 Minuten
+        let m = (v.abs() * 600_000.0).round() / 10_000.0;
+        let degrees = (m / 60.0).floor();
+        format!("{:0width$}{:07.4},{}", degrees as u32, m - 60.0 * degrees, side[usize::from(v < 0.0)])
+    };
+    format!("{},{}", part(p.lat, 2, ['N', 'S']), part(p.lon, 3, ['E', 'W']))
+}
+
+/// Das ausgedachte Boot. Eine neue Route beginnt an ihrem ersten Punkt
+pub async fn sail(app: Arc<App>) {
+    let mut boat = Boat::new(Boat::home(), crate::web::system_clock());
+    let mut route: Option<Vec<Pos>> = None;
+    let mut beat = tokio::time::interval(Duration::from_secs(1));
+    beat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        beat.tick().await;
+        let Some((setup, events)) = app.practice() else { return };
+        let active = app.snapshot().route;
+        let target = match &active {
+            Some(r) => {
+                if route.as_ref() != Some(&r.points) {
+                    route = Some(r.points.clone());
+                    boat = Boat::new(r.points[0], boat.clock);
+                    app.clear_practice_track();
+                }
+                r.points.get(r.leg).map(|p| (*p, r.leg + 1 == r.points.len()))
+            }
+            // Wer die Route beendet, bleibt liegen
+            None if route.is_some() => None,
+            None => Some((boat.round(), false)),
+        };
+        events.into_iter().for_each(|e| boat.cause(e));
+        boat.step(&setup, target).iter().for_each(|s| app.receive(LABEL, s));
+    }
+}
+
+/// Eine Aufzeichnung im Takt von damals; Pausen über 2 s entfallen
+pub async fn replay(app: Arc<App>, path: std::path::PathBuf) {
+    match crate::record::read(&path) {
+        Ok(lines) => {
+            let mut before = f64::INFINITY;
+            // Kurze Abstände sammeln, der Wecker schläft nur ganze Millisekunden
+            let mut owed = 0.0;
+            for (time, sentence) in lines {
+                let Some((setup, _)) = app.practice() else { return };
+                owed += (time - before).clamp(0.0, 2.0) / f64::from(setup.rate);
+                before = time;
+                if owed > 0.02 {
+                    tokio::time::sleep(Duration::from_secs_f64(owed)).await;
+                    owed = 0.0;
+                }
+                app.receive(LABEL, &sentence);
+            }
+        }
+        Err(e) => app.source_status(LABEL, Err(e.to_string())),
+    }
+    app.practice_over();
 }
 
 /// Jahr, Monat, Tag (Hinnant, civil_from_days)

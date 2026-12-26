@@ -21,6 +21,10 @@ pub struct Config {
     pub chart_days: u32,
     /// Stündlicher Eintrag in Fahrt, Ablegen und Ankommen
     pub auto_log: bool,
+    /// Port, an dem andere Programme die NMEA-Sätze bekommen; 0 = nicht verteilen
+    pub share: u16,
+    /// NMEA-Sätze aufzeichnen
+    pub record: bool,
 }
 
 impl Default for Config {
@@ -32,6 +36,8 @@ impl Default for Config {
             charts: vec!["fnc-de".into()],
             chart_days: 30,
             auto_log: true,
+            share: crate::share::PORT,
+            record: true,
         }
     }
 }

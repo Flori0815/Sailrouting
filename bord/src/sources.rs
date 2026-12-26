@@ -1,4 +1,4 @@
-//! Quellen für NMEA: TCP- und UDP-Verbindungen, Übungsbetrieb. Jede läuft für sich und verbindet neu.
+//! Quellen für NMEA: TCP- und UDP-Verbindungen. Jede läuft für sich und verbindet neu.
 use crate::web::App;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -11,13 +11,10 @@ use tokio::time::{sleep, timeout};
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Source {
     /// NMEA-Gateway im Bordnetz: `host:port`
-    Tcp {
-        address: String,
-    },
+    Tcp { address: String },
     /// Auf Rundrufe im Bordnetz hören
-    Udp {
-        port: u16,
-    },
+    Udp { port: u16 },
+    /// Startet mit der Simulation statt mit den Instrumenten
     Demo,
 }
 
@@ -26,7 +23,7 @@ impl Source {
         match self {
             Source::Tcp { address } => format!("TCP {address}"),
             Source::Udp { port } => format!("UDP {port}"),
-            Source::Demo => "Übungsbetrieb".into(),
+            Source::Demo => crate::demo::LABEL.into(),
         }
     }
 }
@@ -38,7 +35,7 @@ pub async fn run(app: Arc<App>, source: Source) {
         let end = match &source {
             Source::Tcp { address } => tcp(&app, &label, address).await,
             Source::Udp { port } => udp(&app, &label, *port).await,
-            Source::Demo => demo(&app, &label).await,
+            Source::Demo => return,
         };
         app.source_status(&label, Err(end));
         sleep(Duration::from_secs(5)).await;
@@ -51,6 +48,12 @@ async fn tcp(app: &App, label: &str, address: &str) -> String {
         Ok(Err(e)) => return format!("keine Verbindung: {e}"),
         Err(_) => return "keine Antwort".into(),
     };
+    // Am eigenen Verteiler hörte der Plotter nur sich selbst, immer im Kreis
+    if let (Ok(here), Ok(there)) = (stream.local_addr(), stream.peer_addr()) {
+        if here.ip() == there.ip() && there.port() == app.config().share {
+            return "Das ist der Plotter selbst".into();
+        }
+    }
     app.source_status(label, Ok(0));
     let mut reader = BufReader::new(stream);
     let mut line = vec![];
@@ -78,16 +81,6 @@ async fn udp(app: &App, label: &str, port: u16) -> String {
             Ok(n) => String::from_utf8_lossy(&buffer[..n]).lines().for_each(|l| app.receive(label, l)),
             Err(e) => return e.to_string(),
         }
-    }
-}
-
-async fn demo(app: &App, label: &str) -> String {
-    let start = app.now();
-    loop {
-        for s in crate::demo::sentences(app.now() - start, crate::web::system_clock()) {
-            app.receive(label, &s);
-        }
-        sleep(Duration::from_secs(1)).await;
     }
 }
 

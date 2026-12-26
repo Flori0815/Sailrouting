@@ -50,8 +50,15 @@ body[data-view="brief"] #chart { visibility: hidden; }
   body[data-view="brief"] { grid-template-columns: 74px minmax(0, 1fr) 34%; }
   body[data-view="brief"] #chart { visibility: visible; }
 }
-#top { grid-area: top; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--line); background: var(--paper); min-width: 0; }
+#top { grid-area: top; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--line); background: var(--paper); min-width: 0; }
 #title { font-weight: 700; font-size: 16px; }
+#simulation { flex: 0 0 calc(100% + 24px); margin: 0 -8px 0 -16px; padding: 4px 8px 4px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; background: #f2b632; color: #2a1d00; }
+#simulation[hidden] { display: none; }
+#simulation b { flex: 1 1 200px; }
+#simulation button { min-height: 40px; background: #fff; color: #2a1d00; border: 0; }
+.recordings { max-height: 320px; overflow-y: auto; }
+.recordings li { display: flex; align-items: center; gap: 8px; }
+.recordings li > span { flex: 1; }
 #origins { display: flex; gap: 14px; align-items: center; min-height: 40px; border: 0; padding: 0 8px; white-space: nowrap; font-size: 13.5px; font-variant-numeric: tabular-nums; }
 #origins small { color: var(--soft); font-size: inherit; margin-right: 5px; }
 .dot { display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; background: var(--good); }
