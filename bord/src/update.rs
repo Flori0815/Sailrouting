@@ -2,7 +2,7 @@
 //! eine kaputte neue Fassung wieder zurückgenommen werden kann.
 //!
 //! `<root>/versions/<Fassung>/{bord,web,VERSION}`, `<root>/current` zeigt auf die benutzte.
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -13,6 +13,48 @@ use std::time::Duration;
 
 pub const RELEASES: &str = "https://github.com/Flori0815/Sailrouting/releases/latest/download";
 type Res<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+/// Letzter Lauf, für die Anzeige im Plotter
+pub const REPORT: &str = "update.json";
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Report {
+    /// Unixzeit
+    pub time: f64,
+    pub text: String,
+    pub running: bool,
+    pub failed: bool,
+}
+
+const UNITS: &str = "/etc/systemd/system";
+/// Der Server darf das Programm nicht ändern. Schreibt er diese Datei, startet systemd das Update
+const BELL: &str = "[Unit]
+Description=Update des Plotters auf Knopfdruck
+
+[Path]
+PathChanged=/var/lib/obrigado/update-wunsch
+Unit=obrigado-update.service
+
+[Install]
+WantedBy=multi-user.target
+";
+
+/// Richtet den Knopf ein. Läuft bei jedem Update mit, damit auch ältere Installationen ihn bekommen
+pub fn bell() -> Res<()> {
+    let (service, path) = (Path::new(UNITS).join("obrigado-update.service"), Path::new(UNITS).join("obrigado-update.path"));
+    if !service.exists() || fs::read_to_string(&path).is_ok_and(|t| t == BELL) {
+        return Ok(());
+    }
+    fs::write(&path, BELL)?;
+    for args in [&["daemon-reload"][..], &["enable", "--now", "-q", "obrigado-update.path"]] {
+        if !Command::new("systemctl").args(args).status()?.success() {
+            // Beim nächsten Lauf noch einmal
+            let _ = fs::remove_file(&path);
+            return Err("Der Knopf für Updates ließ sich nicht einrichten".into());
+        }
+    }
+    Ok(())
+}
 
 #[derive(Deserialize)]
 struct Release {
@@ -65,7 +107,24 @@ impl Update {
         s["values"]["sog"].as_f64().is_some_and(|v| v > 1.0) || !s["route"].is_null() || !s["anchor"].is_null()
     }
 
+    pub fn report(&self, text: &str, running: bool, failed: bool) {
+        let r = Report { time: crate::web::system_clock(), text: text.into(), running, failed };
+        if let Err(e) = crate::store::save(&self.root.join(REPORT), &r) {
+            eprintln!("{REPORT}: {e}");
+        }
+    }
+
     pub async fn run(&self) -> Res<String> {
+        self.report("Sucht nach einer neuen Fassung", true, false);
+        let done = self.work().await;
+        match &done {
+            Ok(t) => self.report(t, false, false),
+            Err(e) => self.report(&if e.is::<reqwest::Error>() { "Kein Internet oder GitHub antwortet nicht".into() } else { e.to_string() }, false, true),
+        }
+        done
+    }
+
+    async fn work(&self) -> Res<String> {
         let http = crate::feeds::client();
         let r: Release = serde_json::from_slice(&http.get(format!("{}/version.json", self.releases)).send().await?.error_for_status()?.bytes().await?)?;
         let plain = |s: &str| !s.is_empty() && !s.starts_with('.') && s.chars().all(|c| c.is_ascii_alphanumeric() || "-._".contains(c));
@@ -81,11 +140,9 @@ impl Update {
         if bad.exists() {
             return Ok(format!("{} lief hier nicht und wird übersprungen", r.version));
         }
-        if self.busy(&http).await {
-            return Ok(format!("{} liegt bereit, wird aber erst im Hafen eingespielt", r.version));
-        }
         let target = self.root.join("versions").join(&r.version);
         if !target.exists() {
+            self.report(&format!("Lädt {}", r.version), true, false);
             let body = http.get(format!("{}/{}", self.releases, r.file)).send().await?.error_for_status()?.bytes().await?;
             let sum: String = Sha256::digest(&body).iter().map(|b| format!("{b:02x}")).collect();
             if sum != r.sha256.to_lowercase() {
@@ -99,6 +156,10 @@ impl Update {
             Command::new("sync").status()?;
             fs::rename(side, &target)?;
         }
+        if self.busy(&http).await {
+            return Ok(format!("{} liegt bereit, wird aber erst im Hafen eingespielt", r.version));
+        }
+        self.report(&format!("Startet {}", r.version), true, false);
         let started = self.point(&r.version);
         if started.is_ok() && self.healthy(&http, &r.version).await {
             self.tidy(&r.version, current.as_deref());

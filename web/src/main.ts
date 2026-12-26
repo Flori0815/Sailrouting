@@ -51,7 +51,10 @@ if (system) {
     const s = await api<System>("system").catch(() => null);
     if (!s) return;
     system = s;
-    if (s.version !== version) return location.reload();
+    if (s.version !== version) {
+      sessionStorage.setItem("fassung", s.version);
+      return location.reload();
+    }
     if (Object.keys(s.charts).join() !== known) known = charts(s);
   }, 10_000);
 }
@@ -193,4 +196,7 @@ async function linked() {
 }
 addEventListener("hashchange", linked);
 void linked();
+const fresh = sessionStorage.getItem("fassung");
+sessionStorage.removeItem("fassung");
+if (fresh) toast(`Fassung ${fresh} läuft jetzt`);
 if (system?.version === "Entwicklung") toast("Entwicklungsfassung");

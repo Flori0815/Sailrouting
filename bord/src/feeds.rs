@@ -188,7 +188,7 @@ pub async fn keep_charts(app: Arc<App>) {
 }
 
 /// Kein Internet ist unterwegs normal und soll auch so heißen
-fn explain(e: Box<dyn std::error::Error + Send + Sync>) -> String {
+pub fn explain(e: Box<dyn std::error::Error + Send + Sync>) -> String {
     match e.downcast_ref::<reqwest::Error>() {
         Some(r) if r.is_connect() || r.is_timeout() => "Kein Internet".into(),
         _ => e.to_string(),

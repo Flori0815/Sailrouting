@@ -100,14 +100,28 @@ jobs:
       GH_REPO: ${{ github.repository }}
       SAILSIM_SHA: ${{ needs.stand.outputs.sailsim }}
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: teile
-      - run: |
+      - name: Was ist neu?
+        run: |
           version=$(date -u +%Y.%m.%d-%H%M)
+          echo "version=$version" >> "$GITHUB_ENV"
+          mkdir alt
+          gh release download --pattern version.json --pattern changelog.json --dir alt || true
+          [ -f alt/changelog.json ] || cp tools/changelog-start.json alt/changelog.json
+          # Erste Zeile jedes Commits seit dem vorigen Release. Ohne Vergleich lieber ohne Text als ohne Release
+          subjects() { if [ -n "$2" ]; then gh api "repos/$1/compare/$2...$3" --jq '.commits[].commit.message | split("\n")[0]' || true; fi; }
+          subjects "$GH_REPO" "$(gh release view --json targetCommitish --jq .targetCommitish || true)" "$GITHUB_SHA" > plotter.txt
+          subjects "$SAILSIM" "$(jq -r '.sailsim // ""' alt/version.json || true)" "$SAILSIM_SHA" > sailsim.txt
+          python3 tools/changelog.py "$version" alt/changelog.json plotter.txt sailsim.txt > changelog.json
+          cat changelog.json
+      - run: |
           file=obrigado-bord-arm64.tar.gz
           mkdir paket && mv teile/web paket/web && mv teile/sailsim paket/web/sailsim && mv teile/bord/bord paket/bord && chmod 755 paket/bord
+          cp changelog.json paket/web/
           tar -czf "$file" -C paket .
           jq -n --arg v "$version" --arg f "$file" --arg s "$(sha256sum "$file" | cut -d' ' -f1)" --arg sim "$SAILSIM_SHA" '{version: $v, file: $f, sha256: $s, sailsim: $sim}' > version.json
-          gh release create "v$version" "$file" version.json --target "$GITHUB_SHA" --title "Plotter $version" --notes "Fassung für den Raspberry Pi an Bord, holt sich der Pi von selbst."
+          gh release create "v$version" "$file" version.json changelog.json --target "$GITHUB_SHA" --title "Plotter $version" --notes "Fassung für den Raspberry Pi an Bord, holt sich der Pi von selbst."
           gh release list --limit 100 --json tagName --jq '.[5:][].tagName' | while read -r old; do gh release delete "$old" --yes --cleanup-tag; done
