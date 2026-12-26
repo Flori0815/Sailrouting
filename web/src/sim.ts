@@ -4,6 +4,8 @@ import type { Leg } from "./plan.ts";
 import type { Plan } from "./types.ts";
 
 const HOME = "https://flori0815.github.io/SailSim/";
+/** Mitgelieferte Fassung an Bord, läuft ohne Internet */
+const ON_BOARD = "sailsim/";
 
 /**
  * Der Link trägt alle Abschnitte, damit man dort weiterblättern kann. Reihenfolge der Werte wie `Leg` in
@@ -23,11 +25,14 @@ export function simLink(title: string, plan: Plan, legs: Leg[], at: number): str
 /** An Bord läuft der Plotter ohne Adresszeile und Zurück-Knopf: dort öffnet sich der SailSim in der Seite */
 export function simButton(href: string) {
   const a = make("a", { className: "sim", href, target: "_blank", rel: "noopener", textContent: "Ansehen", title: "Im SailSim ansehen" });
-  a.onclick = (e) => {
+  a.onclick = async (e) => {
     e.stopPropagation();
     if (!document.body.classList.contains("board")) return;
     e.preventDefault();
-    const box = make("dialog", { id: "sim", ariaLabel: "SailSim" }, make("header", {}, make("h2", { textContent: "SailSim" }), make("small", { textContent: "Kommt aus dem Internet" }), button("Schließen", () => box.close())), make("iframe", { src: href, title: "SailSim" }));
+    const local = await fetch(ON_BOARD, { method: "HEAD" }).then((r) => r.ok, () => false);
+    if (document.getElementById("sim")) return;
+    const src = local ? href.replace(HOME, ON_BOARD) : href;
+    const box = make("dialog", { id: "sim", ariaLabel: "SailSim" }, make("header", {}, make("h2", { textContent: "SailSim" }), make("small", { textContent: local ? "" : "Kommt aus dem Internet" }), button("Schließen", () => box.close())), make("iframe", { src, title: "SailSim" }));
     box.onclose = () => box.remove();
     document.body.append(box);
     box.showModal();

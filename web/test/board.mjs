@@ -1,10 +1,11 @@
 /**
  * Bedient die Seite wie an Bord: echter Server im Übungsbetrieb, dazu die Homepage mit einem nachgestellten GitHub.
  *   BORD=../bord/target/debug/bord node test/board.mjs [ordner für Bilder]
+ * Mit SAILSIM=<web/dist> und ORC=<Ordner der Tabellen> läuft auch der echte SailSim, sonst ein Platzhalter.
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -16,7 +17,16 @@ const shots = process.argv[2];
 const data = mkdtempSync(join(tmpdir(), "bord-"));
 // Keine Karten und keine Homepage: Der Test läuft ohne Netz, wie auf See
 writeFileSync(join(data, "config.json"), JSON.stringify({ sources: [{ kind: "demo" }], charts: [], chartDays: 0 }));
-const bord = spawn(resolve(process.env.BORD ?? join(root, "../bord/target/debug/bord")), ["serve", "--data", data, "--web", join(root, "dist"), "--port", "8097", "--home", "http://127.0.0.1:9"], { stdio: "ignore" });
+// Wie im Paket für den Pi: die Seite und daneben der SailSim
+const web = join(data, "web");
+const { SAILSIM, ORC } = process.env;
+mkdirSync(join(web, "sailsim"), { recursive: true });
+for (const name of readdirSync(join(root, "dist"))) if (name !== "sailsim") symlinkSync(join(root, "dist", name), join(web, name));
+if (SAILSIM) {
+  cpSync(SAILSIM, join(web, "sailsim"), { recursive: true });
+  cpSync(ORC, join(data, "orc"), { recursive: true });
+} else writeFileSync(join(web, "sailsim/index.html"), "<!doctype html><h1>Platzhalter</h1>");
+const bord = spawn(resolve(process.env.BORD ?? join(root, "../bord/target/debug/bord")), ["serve", "--data", data, "--web", web, "--port", "8097", "--home", "http://127.0.0.1:9"], { stdio: "ignore" });
 const home = await preview({ root, preview: { port: 4312, host: "127.0.0.1" }, logLevel: "error" });
 const browser = await chromium.launch();
 
@@ -25,7 +35,7 @@ async function open(url, setup = async () => {}) {
   page.setDefaultTimeout(15_000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.route(/freenauticalchart|openstreetmap|SailSim/, (r) => r.abort());
+  await page.route(/freenauticalchart|openstreetmap|SailSim|githubusercontent/, (r) => r.abort());
   await setup(page);
   await page.goto(url);
   return { page, errors };
@@ -56,7 +66,13 @@ async function onBoard() {
   // Abschnitt im SailSim: ohne Adresszeile braucht es einen Weg zurück
   await view(page, "brief");
   await page.locator("#brief a.sim").first().click();
-  assert.match(await page.getAttribute("#sim iframe", "src"), /SailSim\/\?boot=obrigado#titel=.*&i=0&route=\d+,\d+,\w+,/);
+  assert.match(await page.getAttribute("#sim iframe", "src"), /^sailsim\/\?boot=obrigado#titel=.*&i=0&route=\d+,\d+,\w+,/);
+  const inside = page.frameLocator("#sim iframe");
+  if (SAILSIM) {
+    await inside.getByText(/Abschnitt 1 von/).waitFor();
+    await inside.locator("#g-speed", { hasText: /[1-9]/ }).waitFor({ timeout: 40_000 });
+    await picture(page, "sailsim");
+  } else await inside.getByText("Platzhalter").waitFor();
   await page.click("#sim >> text=Schließen");
   await page.locator("#sim").waitFor({ state: "detached" });
   await view(page, "plan");

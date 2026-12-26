@@ -284,6 +284,9 @@ impl App {
         });
         tokio::spawn(crate::feeds::keep_forecast(self.clone()));
         tokio::spawn(crate::feeds::keep_charts(self.clone()));
+        if self.web.join("sailsim").exists() {
+            tokio::spawn(crate::feeds::keep_orc(self.clone()));
+        }
         let app = self.clone();
         tokio::spawn(async move {
             loop {
@@ -330,7 +333,11 @@ async fn same_origin(request: Request, next: Next) -> Response {
 
 pub fn routes(app: Arc<App>) -> Router {
     let files = ServeDir::new(&app.web).fallback(ServeFile::new(app.web.join("index.html")));
+    // Eigene Ordner: Was hier fehlt, ist ein Fehler und nicht die Startseite
+    let (sim, orc) = (ServeDir::new(app.web.join("sailsim")), ServeDir::new(app.data.join("orc")));
     Router::new()
+        .nest_service("/sailsim", sim)
+        .nest_service("/sailsim/orc", orc)
         .route("/api/live", get(live))
         .route("/api/state", get(|With(a): Shared| async move { Json(a.snapshot()) }))
         .route("/api/system", get(system))

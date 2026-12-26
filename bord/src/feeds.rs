@@ -127,6 +127,38 @@ pub async fn keep_forecast(app: Arc<App>) {
     }
 }
 
+/// Segeltabellen der ORC für den SailSim, dieselbe Fassung wie in dessen `web/src/worker.ts`. Die Rechte
+/// daran sind unklar, darum liegen sie weder im Repo noch im Paket: Der Pi holt sie einmal von der Quelle
+const ORC: &str = "https://raw.githubusercontent.com/marinlauber/Python-VPP/9b9fe8f3f63d902a1df207691109e42932d0a9bb/src/python_vpp/dat";
+pub const ORC_FILES: [&str; 6] = ["orc/main.dat", "orc/jib.dat", "fcdmult.dat", "kheff.dat", "rrk.dat", "ORCi_Drag_Surfaces.csv"];
+
+/// Holt, was fehlt
+pub async fn orc(http: &reqwest::Client, base: &str, dir: &Path) -> Res<()> {
+    fs::create_dir_all(dir).await?;
+    for file in ORC_FILES {
+        let path = dir.join(file.rsplit('/').next().unwrap_or(file));
+        if path.exists() {
+            continue;
+        }
+        let body = http.get(format!("{base}/{file}")).send().await?.error_for_status()?.bytes().await?;
+        // Erst daneben: Nach einem Stromausfall liegt nie eine halbe Tabelle da
+        let side = path.with_extension("neu");
+        let mut out = fs::File::create(&side).await?;
+        out.write_all(&body).await?;
+        out.sync_all().await?;
+        fs::rename(&side, &path).await?;
+    }
+    Ok(())
+}
+
+pub async fn keep_orc(app: Arc<App>) {
+    let http = client();
+    while let Err(e) = orc(&http, ORC, &app.data.join("orc")).await {
+        eprintln!("Tabellen für den SailSim: {}", explain(e));
+        sleep(Duration::from_secs(600)).await;
+    }
+}
+
 /// Karten prüfen: nach Plan oder wenn jemand darum bittet
 pub async fn keep_charts(app: Arc<App>) {
     let http = client();
