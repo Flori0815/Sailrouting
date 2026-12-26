@@ -19,3 +19,31 @@ fn like_javascript() {
         }
     }
 }
+
+/// Das Segel muss auch die Böe aushalten. Lagen aus der Zeitsimulation in SailSim: Mit dem Segel für den mittleren
+/// Wind lief das Boot dort aus dem Ruder (75°, 14/21 kn und 100°, 18/26 kn)
+#[test]
+fn sail_for_the_gust() {
+    let p = Polar::parse(include_str!("../../data/polar.json")).unwrap();
+    let limits = Limits { without: vec!["code0".into()], ..Default::default() };
+    let sea = Sea { hs: 0.0, tp: 4.0, from: 0.0 };
+    for (twa, tws, gust, plain, safe) in [(75.0, 14.0, 21.0, "voll", "reff2_fock80"), (100.0, 18.0, 26.0, "voll", "reff2_fock80"), (125.0, 10.0, 16.0, "voll", "voll")] {
+        let mean = p.slice(&limits, tws, twa, sea).best(0.0);
+        let g = p.slice(&limits, tws, twa, sea).in_gust(gust, twa).best(0.0);
+        assert_eq!((p.sail(mean.sail).0, p.sail(g.sail).0), (plain, safe), "{twa}° {tws}/{gust} kn");
+        assert!(!g.over && g.strain <= limits.heel && g.speed <= mean.speed);
+    }
+    // Ohne Böe über dem Wind ändert sich am Wind nichts; mehr Böe heißt nie mehr Tuch
+    for twa in (45..=180).step_by(15).map(f64::from) {
+        for tws in [6.0, 12.0, 18.0, 24.0] {
+            let speeds: Vec<f64> =
+                [0.0, 4.0, 8.0].map(|d| p.slice(&limits, tws, twa, sea).in_gust(tws + d, twa).best(0.0)).iter().filter(|g| !g.over).map(|g| g.speed).collect();
+            assert!(speeds.windows(2).all(|v| v[1] <= v[0] + 1e-9), "{twa}° {tws} kn: {speeds:?}");
+            if twa <= 90.0 {
+                assert_eq!(p.slice(&limits, tws, twa, sea).in_gust(tws, twa).best(0.0).sail, p.slice(&limits, tws, twa, sea).best(0.0).sail);
+            }
+        }
+    }
+    // Stärker als die Polare reicht: nie als passend ausgeben
+    assert!(p.slice(&limits, 28.0, 150.0, sea).in_gust(40.0, 150.0).best(0.0).over);
+}

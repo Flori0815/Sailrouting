@@ -74,6 +74,8 @@ export function startLive({ sheet, client, settings, active, explain }: Host) {
   let past: Pos[] = [];
   let target: Target | null = null;
   let sea = { hs: 0, tp: 5, from: 0 };
+  /** Böe der Vorhersage: in kn und im Verhältnis zum Wind */
+  let gust = { speed: 0, factor: 1 };
 
   const boat = marker('<svg viewBox="-20 -20 40 40" width="44" height="44"><path d="M0-18C8-7 8 6 5.500 16H-5.500C-8 6-8-7 0-18Z" fill="#c2185b" stroke="#fff" stroke-width="2.500"/></svg>', { rotationAlignment: "map" });
   boat.getElement().style.pointerEvents = "none";
@@ -117,9 +119,11 @@ export function startLive({ sheet, client, settings, active, explain }: Host) {
     if (v.pos) {
       const f = await client.field(new Float64Array([v.pos.lat, v.pos.lon]), last!.time);
       if (!Number.isNaN(f[5])) sea = { hs: f[5], tp: f[6] || 5, from: f[7] };
+      const wind = Math.hypot(f[0], f[1]);
+      if (!Number.isNaN(f[2])) gust = { speed: f[2], factor: wind > 3 ? Math.max(1, f[2] / wind) : 1 };
     }
     const bow = v.heading ?? v.cog ?? 0;
-    target = await client.target({ tws: v.tws, twa: v.twa, hs: sea.hs, tp: sea.tp, waves: sea.from - bow, limits: settings().limits });
+    target = await client.target({ tws: v.tws, gust: Math.max(gust.speed, v.tws * gust.factor), twa: v.twa, hs: sea.hs, tp: sea.tp, waves: sea.from - bow, limits: settings().limits });
   }
   void client.ready.then(() => setInterval(() => active() && void compare(), 2000), () => {});
 

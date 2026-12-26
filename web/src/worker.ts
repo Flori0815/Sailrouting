@@ -60,7 +60,7 @@ self.onmessage = async ({ data }: MessageEvent<Job | Play | null>) => {
   }
   if (data.kind === "target") {
     const w = data.wind;
-    answer({ id: data.id, kind: "target", target: JSON.parse(r.target(w.tws, w.twa, w.hs, w.tp, w.waves, JSON.stringify(w.limits))) });
+    answer({ id: data.id, kind: "target", target: JSON.parse(r.target(w.tws, w.gust, w.twa, w.hs, w.tp, w.waves, JSON.stringify(w.limits))) });
     return;
   }
   try {

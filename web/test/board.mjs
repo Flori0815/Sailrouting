@@ -58,7 +58,7 @@ async function onBoard() {
   await page.locator("#brief a.sim").first().click();
   assert.match(await page.getAttribute("#sim iframe", "src"), /SailSim\/\?boot=obrigado#titel=.*&i=0&route=\d+,\d+,\w+,/);
   await page.click("#sim >> text=Schließen");
-  assert.equal(await page.locator("#sim").count(), 0);
+  await page.locator("#sim").waitFor({ state: "detached" });
   await view(page, "plan");
   await page.click("#result >> text=Diese Route fahren");
   await until(page, "live", "Am Ziel");

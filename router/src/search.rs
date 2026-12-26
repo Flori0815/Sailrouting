@@ -62,6 +62,8 @@ impl Default for Settings {
 
 /// Zeit unter ungewollten Bedingungen zählt für die Suche mehrfach
 const UNCOMFORTABLE: f64 = 3.0;
+/// So viel Grad über der Grenze in der Böe, bis der volle Zuschlag gilt (gesetzt)
+const GUST_RAMP: f64 = 10.0;
 /// Kurze Schläge nur, wo nichts anderes geht
 const SHORT: f64 = 3.0;
 /// Dicht am Flach
@@ -70,6 +72,8 @@ const CLOSE: f64 = 1.3;
 const BLIND: f64 = 1.03;
 /// So viel langsamer darf das stehende Segel sein, bevor gewechselt wird
 const KEEP: f64 = 0.98;
+/// Ausgerefft wird erst, wenn es mehr bringt (gesetzt)
+const SHAKE_OUT: f64 = 0.93;
 
 /// Wie das Boot gerade fährt
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -127,7 +131,10 @@ impl<'a> World<'a> {
         let motor = tws < self.settings.motor_below
             || self.harbours.iter().any(|h| h.distance(p) < self.settings.harbour)
             || (self.settings.harbour > 0.0 && self.area.narrow(p));
-        let slice = self.polar.slice(&self.settings.limits, tws, twd, sea);
+        // Die Böe weht aus der Richtung des mittleren Winds
+        let k = weather.gust / weather.wind[0].hypot(weather.wind[1]).max(0.1);
+        let (gust, to) = polar([0, 1].map(|i| weather.wind[i] * k - weather.current[i]));
+        let slice = self.polar.slice(&self.settings.limits, tws, twd, sea).in_gust(gust, (to + 180.0) % 360.0);
         Some(Local { weather, tws, twd, sea, slice, motor, settings: self.settings })
     }
 
@@ -144,7 +151,13 @@ impl<'a> World<'a> {
             }
             _ => 0.0,
         };
-        let mut factor = if s.performance.over || l.tws > set.max_wind || l.sea.hs > set.max_hs { UNCOMFORTABLE } else { 1.0 };
+        let p = &s.performance;
+        let mut factor = if p.heel > set.limits.heel || l.tws > set.max_wind || l.sea.hs > set.max_hs {
+            UNCOMFORTABLE
+        } else {
+            // Nur in Böen darüber: gleitend, sonst lohnt für ein Grad schon ein großer Umweg
+            1.0 + (UNCOMFORTABLE - 1.0) * ((p.gust_heel - set.limits.heel) / GUST_RAMP).clamp(0.0, 1.0)
+        };
         if s.short {
             // Eigener Zuschlag: Sonst wären sie bei viel Wind umsonst und schlügen das echte Kreuzen
             factor *= SHORT;
@@ -196,7 +209,8 @@ impl Local<'_> {
         let mut p = self.slice.best(track);
         if let Some(t) = before.filter(|t| t.sail != MOTOR && t.sail != p.sail) {
             // Nicht für jede Zehntel Knoten reffen
-            if let Some(old) = self.slice.with(t.sail, track).filter(|o| !o.over && o.speed >= KEEP * p.speed) {
+            let keep = |o: &Performance| !o.over && o.speed >= p.speed * if o.strain < p.strain { SHAKE_OUT } else { KEEP };
+            if let Some(old) = self.slice.with(t.sail, track).filter(keep) {
                 p = old;
             }
         }
