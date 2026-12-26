@@ -9,7 +9,8 @@ import { fromLink, toLink } from "../src/link.ts";
 import { digest, origins } from "../src/origins.ts";
 import { along, areas, passages } from "../src/report.ts";
 import { blocked, judge, nights, refuges, sun } from "../src/trip.ts";
-import { belongs, coordinate, fromPlan, History, hit, insert, kept, passing } from "../src/course.ts";
+import { back, identity, latest, matches, monthOf, newest, outline } from "../src/routes.ts";
+import { belongs, coordinate, fromPlan, heading, History, hit, insert, kept, passing } from "../src/course.ts";
 
 const sample = (over) => ({ pos: { lat: 54, lon: 10 }, time: 0, turn: true, sail: "voll", wind: 10, gust: 14, twa: 45, heading: 90, sog: 6, hs: 0.5, ...over });
 const plan = {
@@ -314,4 +315,27 @@ test("Eigene Punkte bleiben als Schläge erhalten, Hindernisse werden genannt", 
   assert.deepEqual(legs({ ...p, knots: undefined }).length, 1);
   assert.deepEqual(passing(p, p.knots), [0, 1200, 3000]);
   assert.deepEqual(blocked(p), [[600, 1800], [2400, 3000]]);
+});
+
+test("Routen wiederfinden", () => {
+  const p = [{ lat: 54.4, lon: 10.2 }, { lat: 55.1, lon: 14.7 }];
+  const july = Date.UTC(2026, 6, 12, 12) / 1000;
+  const list = [{ id: "a", name: "Früher", points: p, zones: [] }, { id: "b", name: "Außen herum", points: p, zones: [], saved: july - 9e6, used: july }, { id: "c", name: "Neu", points: p, zones: [], saved: july + 9e6 }];
+  assert.deepEqual(newest(list).map((r) => r.id), ["c", "b", "a"]);
+  assert.deepEqual([monthOf(list[0]), monthOf(list[1]), latest(list[0])], ["Früher", "Juli 2026", 0]);
+  const names = ["Kiel, Friedrichsort", "Rønne, Bornholm"];
+  for (const q of ["", "aussen".replace("ss", "ß"), "ronne", "JULI kiel", "bornholm außen"]) assert.ok(matches(list[1], q, names), q);
+  for (const q of ["august", "kiel marstal"]) assert.ok(!matches(list[1], q, names), q);
+  assert.equal(identity(list[0]), identity({ ...list[1], points: [{ lat: 54.400001, lon: 10.2 }, p[1]] }));
+  assert.notEqual(identity(list[0]), identity({ ...list[0], course: { points: p, base: null, drawn: true } }));
+  assert.equal(outline(Array.from({ length: 1000 }, (_, i) => ({ lat: i, lon: 0 }))).at(-1).lat, 999);
+  assert.ok(outline(Array.from({ length: 1000 }, () => p[0])).length <= 100);
+});
+
+test("Rückweg: gezeichnet dieselbe Linie, beim Wetterweg nur die eigenen Punkte", () => {
+  const [a, b, c, d] = [54, 54.1, 54.2, 54.3].map((lat) => ({ lat, lon: 10 }));
+  const drawn = back({ points: [a, d], course: { points: [a, b, d], base: null, drawn: true } });
+  assert.deepEqual([drawn.points, drawn.course.points], [[d, a], [d, b, a]]);
+  assert.deepEqual(back({ points: [a, d], course: { points: [a, b, { ...c, mine: true }, d], base: null } }), { points: [d, c, a], course: null });
+  assert.ok(Math.abs(heading(a, d)) < 1e-9 && Math.abs(heading({ lat: 54, lon: 11 }, a) - 270) < 1e-9);
 });

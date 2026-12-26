@@ -148,6 +148,24 @@ body:not([data-view="plan"]) #shape { display: none; }
 .place { display: flex; align-items: center; gap: 5px; min-height: 40px; padding: 0 6px 0 0; border: 0; background: none; font-size: 13px; font-weight: 600; color: #16212e; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff; }
 .place:hover { background: none; text-decoration: underline; }
 .place i { width: 14px; height: 14px; border: 2.5px solid #fff; border-radius: 3px; background: #1757ac; transform: rotate(45deg); box-shadow: 0 0 2px #0008; }
+#source { display: grid; grid-template-columns: 1fr 1.25fr 1.2fr; gap: 3px; margin: 0 0 14px; padding: 3px; border-radius: 10px; background: var(--wash); }
+#source button { min-height: 44px; padding: 0 4px; border: 0; border-radius: 8px; background: none; font-size: 14.5px; }
+#source [aria-pressed="true"] { background: var(--blue); color: #fff; font-weight: 600; }
+body:not(.browsing) #library, .drawing #points, .drawing #add { display: none; }
+.browsing #route > :not(#source, h1), .browsing [data-view="plan"] > :not(#route, #library), body.browsing #dock { display: none; }
+.browsing #route { padding-bottom: 0; border: 0; }
+#keep { padding-bottom: 0; border: 0; }
+#keep .row { flex-wrap: nowrap; }
+#keep button { min-height: 44px; flex: none; }
+#keep input { min-height: 44px; font-weight: 600; }
+#find { width: 100%; min-height: 44px; }
+#places-box { margin-top: 18px; }
+.route { display: grid; gap: 2px; width: 100%; min-height: 56px; padding: 8px 10px; text-align: left; border-color: var(--line); }
+.route small { color: var(--soft); font-size: 13px; }
+#saved .day { margin-top: 14px; font-weight: 600; color: var(--soft); }
+#saved .picked { display: grid; gap: 6px; padding: 8px; margin: 8px -8px 0; border-radius: 10px; background: var(--pick); }
+.acts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#saved .picked button { min-height: 44px; }
 #course { background: var(--pick); }
 #places, .knots { list-style: none; margin: 8px 0; padding: 0; }
 #places li, .knots li { display: flex; gap: 6px; margin-top: 6px; }
@@ -326,8 +344,7 @@ p.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color
 #departures .best .bar { background: var(--blue); }
 #departures .none { padding: 6px 2px; color: var(--soft); }
 #departures small { grid-column: 2 / 4; color: var(--soft); margin-top: -4px; }
-#saved li { display: flex; gap: 6px; margin-top: 6px; }
-#saved li button:first-child { flex: 1; text-align: left; }
+#saved li { margin-top: 6px; }
 table { border-collapse: collapse; width: 100%; font-size: 13.5px; font-variant-numeric: tabular-nums; }
 th { text-align: left; font-weight: 600; color: var(--soft); padding: 2px 6px 4px 0; }
 td { border-top: 1px solid var(--line); padding: 5px 6px 5px 0; vertical-align: top; }

@@ -203,6 +203,23 @@ async function onBoard() {
   await page.locator("#setup button", { hasText: "Simulation starten" }).waitFor({ state: "attached" });
   const calm = await get("state");
   assert.deepEqual([calm.simulation, calm.values.pos, calm.ships.length, (await get("log")).length], [null, null, 0, 0]);
+  // Gefahrene Routen kommen von selbst zu „Meine Routen“, die der Übung nicht
+  assert.deepEqual(await get("routes"), []);
+  await view(page, "plan");
+  await page.click("#source >> text=Selbst zeichnen");
+  const sea = await page.locator("#map").boundingBox();
+  for (const x of [0.4, 0.6]) await page.mouse.click(sea.x + x * sea.width, sea.y + 0.5 * sea.height);
+  await page.click("#shaped");
+  for (const trips of [1, 2]) {
+    await page.click("#result >> text=Diese Route fahren");
+    await page.waitForFunction(async (n) => (await (await fetch("/api/routes")).json())[0]?.trips === n, trips);
+    await view(page, "plan");
+  }
+  const [sailed, ...others] = await get("routes");
+  assert.deepEqual([others.length, sailed.course.drawn, sailed.used > 1e9, (await get("state")).route.points.length], [0, true, true, 2]);
+  await page.click("#source >> text=Meine Routen");
+  await page.locator("#saved .route", { hasText: "2-mal gefahren" }).waitFor();
+  await picture(page, "meine-routen");
   await view(page, "drive");
   await view(page, "setup");
   await page.locator("#setup summary", { hasText: "Verteilen und aufzeichnen" }).click();
@@ -304,15 +321,16 @@ async function synced() {
   assert.match(added[0], /^entries\/\d{4}-\d\d-\d\d\/\d{6}_[0-9a-f]{8}\.json$/);
 
   await view(page, "plan");
-  await page.locator("details", { has: page.locator("#saved") }).locator("summary").click();
   // Eigene Orte kommen aus demselben Repo
   await page.locator(".place", { hasText: "Ankerplatz" }).waitFor();
   assert.ok(await page.locator("#points option", { hasText: "Ankerplatz" }).count());
+  await page.click("#source >> text=Meine Routen");
   await page.click("#saved >> text=Vom Boot");
+  await page.click("#saved >> text=Öffnen");
   assert.equal(await page.locator("#points li").count(), 2);
   await page.fill("#save-name", "Von zu Hause");
-  await page.click("#save");
-  await until(page, "saved", "Von zu Hause");
+  await page.click("#save-new");
+  await until(page, "save", "Gespeichert");
   assert.ok([...files.values()].some((v) => v.name === "Von zu Hause"));
   assert.deepEqual(errors, []);
 }

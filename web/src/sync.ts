@@ -26,6 +26,13 @@ export interface SavedRoute {
   points: Pos[];
   /** Eigene Linie der Crew, wenn sie den Wetterweg geändert hat */
   course?: Course | null;
+  /** Verlauf für die Übersicht, sm, und Zeiten in s seit 1970; fehlt bei Routen von früher */
+  shape?: Pos[];
+  distance?: number;
+  saved?: number;
+  used?: number;
+  /** So oft an den Plotter gegeben */
+  trips?: number;
   zones: Pos[][];
 }
 /** Benannter Wegpunkt der Crew */

@@ -1,9 +1,10 @@
 /** Eigene Orte: benannte Wegpunkte, abgeglichen wie die Routen. Und das Menü an einer Stelle der Karte */
 import { Popup, type Marker } from "maplibre-gl";
 import { attempt, button, make, toast } from "./dom.ts";
-import { nameOf } from "./harbours.ts";
+import { HARBOURS, nameOf } from "./harbours.ts";
 import { marker, spot, type Sheet } from "./map.ts";
 import { newId, type Place, type Store } from "./sync.ts";
+import { miles } from "./trip.ts";
 import type { Pos } from "./types.ts";
 
 let list: Place[] = [];
@@ -12,9 +13,17 @@ const near = (a: Pos, b: Pos) => Math.abs(a.lat - b.lat) < 1e-6 && Math.abs(a.lo
 /** Eigener Name vor dem eingebauten */
 export const nameAt = (p: Pos): string | undefined => list.find((o) => near(o, p))?.name ?? nameOf(p);
 
+/** Name des nächsten Hafens oder Orts in dieser Entfernung, sm */
+export function nameNear(p: Pos, reach = 1.5): string | undefined {
+  const all = [...list, ...HARBOURS.flatMap(([, l]) => l).map(([name, lat, lon]) => ({ name, lat, lon }))];
+  const near = all.map((o) => ({ o, d: miles(o, p) })).filter(({ d }) => d < reach);
+  return near.sort((a, b) => a.d - b.d)[0]?.o.name;
+}
+
 /** Blase an einer Stelle; es gibt immer nur eine */
 let bubble: Popup | null = null;
 let closed = () => {};
+export const isOpen = () => bubble !== null;
 let opened = 0;
 export function shut() {
   bubble?.remove();

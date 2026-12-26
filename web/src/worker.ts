@@ -52,8 +52,9 @@ self.onmessage = async ({ data }: MessageEvent<Job | Play | null>) => {
     router.catch((e) => answer({ kind: "failed", error: String(e?.message ?? e) }));
     return;
   }
-  const r = await router;
-  if (!data || !("id" in data)) return;
+  // Der Ladefehler ist schon gemeldet, damit enden auch die offenen Fragen
+  const r = await router.catch(() => null);
+  if (!r || !data || !("id" in data)) return;
   if (data.kind === "field") {
     answer({ id: data.id, kind: "field", values: r.field(data.places, data.time) });
     return;

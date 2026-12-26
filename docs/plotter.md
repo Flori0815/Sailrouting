@@ -24,11 +24,21 @@ Fünf Ansichten, in der Reihenfolge eines Törns, an Bord und auf der Homepage g
 
 | | |
 |---|---|
-| **Planen** | Von, Nach, Ablegen. Der Router rechnet sofort und sagt, ob der Törn in euren Grenzen liegt. „Abfahrten vergleichen“ sucht die beste Zeit |
+| **Planen** | Route wählen: „Wetterweg“, „Selbst zeichnen“ oder „Meine Routen“. Der Router sagt sofort, ob der Törn in euren Grenzen liegt. „Abfahrten vergleichen“ sucht die beste Zeit |
 | **Überblick** | Die ganze Vorbereitung auf einer Seite: Wetter unterwegs, Seewetterbericht, Licht, Häfen am Weg, Liste zum Abhaken. Auch zum Drucken |
 | **Fahrt** | Nur an Bord: nächster Wegpunkt, Wind, vier große Werte, Karte |
 | **Logbuch** | Eintragen und nachlesen |
 | **Boot** | Herkunft aller Daten, Expertenmodus |
+
+**Woher kommt die Route?** Oben in „Planen“ stehen drei Wege. Danach geht es immer gleich weiter: anpassen, speichern, Überblick, fahren.
+
+- **Wetterweg:** Von, Nach, Ablegen. Der Router sucht den schnellsten Weg.
+- **Selbst zeichnen:** Auf die Karte tippen, jeder Tipp ist der nächste Punkt. Dazu stehen Kurs und Strecke je Abschnitt. Mit Vorhersage kommen Ankunft, Segel und die Warnung vor Land und Flach dazu. Ohne Vorhersage rechnet er nur Strecke und Dauer unter Motor; Land und Flach prüft er dann nicht.
+- **Meine Routen:** alle gespeicherten auf der Karte und in der Liste, die neuesten oben, nach Monaten. Antippen wählt eine aus, dann „Öffnen“ oder „Rückweg“. Ab sechs Routen gibt es eine Suche nach Ort, Name oder Monat, etwa „marstal juli“.
+
+Zwischen „Wetterweg“ und „Selbst zeichnen“ lässt sich wechseln, ohne eines von beiden zu verlieren.
+
+**Speichern:** Name und Knopf stehen über dem Ergebnis. Ohne eigenen Namen heißt die Route nach Start und Ziel. Eine geöffnete und geänderte Route lässt sich aktualisieren oder als neue ablegen. „Diese Route fahren“ speichert von selbst und merkt sich, wann und wie oft; Routen einer Simulation nicht. „Rückweg“ dreht eine gezeichnete Route um. Bei einem Wetterweg sucht er neu, denn dessen Knicke gelten nur für das Wetter von damals.
 
 **Route anpassen:** Der Knopf steht beim Ergebnis.
 
@@ -38,7 +48,7 @@ Fünf Ansichten, in der Reihenfolge eines Törns, an Bord und auf der Homepage g
 - **Zurück:** Pfeile für Rückgängig und Wiederholen, „Zurück zum Wetterweg“, oder „Wetterweg durch eure Punkte“ für eine neue Suche, die eure Punkte einhält.
 - **Unterwegs:** „Route ändern“ in „Fahrt“ nimmt den Rest der Route ab der eigenen Position. „Diese Route fahren“ übergibt ihn dem Plotter.
 
-**Eigene Orte:** Auf der Karte lange drücken (Maus: rechte Taste): „Hier entlang“, „Hier starten“, „Hierhin“ oder „Ort merken“. Gemerkte Orte stehen auf der Karte und in „Von“ und „Nach“.
+**Eigene Orte:** Auf der Karte lange drücken (Maus: rechte Taste): „Hier entlang“, „Hier starten“, „Hierhin“ oder „Ort merken“. Gemerkte Orte stehen auf der Karte und in „Von“ und „Nach“. Die Liste zum Umbenennen und Löschen liegt unter „Meine Routen“.
 
 **Aufs Handy:** Der Knopf oben rechts zeigt QR-Codes für die Crew: einen zum Router auf der Homepage, an Bord dazu einen zum Plotter im WLAN des Boots.
 

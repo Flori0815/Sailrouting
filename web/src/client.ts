@@ -6,6 +6,7 @@ export class Client {
   private worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
   private open = new Map<number, { done: (a: Answer) => void; fail: (e: Error) => void }>();
   private last = 0;
+  private broken: Error | null = null;
   readonly ready: Promise<ForecastIndex>;
 
   /** Mit `play` rechnet er mit erfundenem Wetter statt der Vorhersage */
@@ -15,7 +16,11 @@ export class Client {
       this.worker.onerror = (e) => reject(new Error(e.message || "Der Rechenfaden startet nicht"));
       this.worker.onmessage = ({ data }: MessageEvent<Answer>) => {
         if (data.kind === "ready") resolve(data.forecast);
-        else if (data.kind === "failed") reject(new Error(data.error));
+        else if (data.kind === "failed") {
+          this.broken = new Error(data.error);
+          reject(this.broken);
+          this.drop(this.broken);
+        }
         else {
           this.open.get(data.id)?.done(data);
           this.open.delete(data.id);
@@ -26,11 +31,15 @@ export class Client {
 
   close() {
     this.worker.terminate();
-    for (const { fail } of this.open.values()) fail(new Error("Abgebrochen"));
+    this.drop(new Error("Abgebrochen"));
+  }
+  private drop(why: Error) {
+    for (const { fail } of this.open.values()) fail(why);
     this.open.clear();
   }
 
   private send<T extends Answer>(job: Job): Promise<T> {
+    if (this.broken) return Promise.reject(this.broken);
     return new Promise((resolve, reject) => {
       this.open.set(job.id, { done: (a) => resolve(a as T), fail: reject });
       this.worker.postMessage(job);

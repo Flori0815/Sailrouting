@@ -227,15 +227,18 @@ async function shaped() {
 
   // Speichern, zurück zum Wetterweg, laden
   await page.click("#rail [data-go=plan]");
-  await page.locator("#saved-box summary").click();
   await page.fill("#save-name", "Außen herum");
   await page.click("#save");
-  await page.locator("#saved", { hasText: "angepasst" }).waitFor();
+  await page.locator("#save", { hasText: "Gespeichert" }).waitFor();
   await page.click("#course >> text=Zurück zum Wetterweg");
   await page.waitForSelector("#course", { state: "hidden" });
   await page.waitForFunction(() => document.querySelector("#result strong"), null, { timeout: 60_000 });
+  await page.locator("#save", { hasText: "Aktualisieren" }).waitFor();
+  await page.click("#source >> text=Meine Routen");
   await page.click("#saved >> text=Außen herum");
+  await page.click("#saved >> text=Öffnen");
   await page.waitForSelector("#course h2");
+  await page.locator("#save", { hasText: "Gespeichert" }).waitFor();
   assert.deepEqual((await memory(page)).course.points, first.course.points);
 
   // Ort als Ziel, umbenennen, löschen und zurückholen
@@ -243,10 +246,14 @@ async function shaped() {
   await page.click(".menu >> text=Hierhin");
   await page.waitForFunction(() => document.querySelectorAll("#points select")[1].selectedOptions[0].textContent === "Tonne <5>");
   assert.equal((await memory(page)).course, null);
+  assert.equal(await page.inputValue("#save-name"), "", "Anderes Ziel, andere Route");
+  await page.click("#source >> text=Meine Routen");
   await page.locator("#places-box summary").click();
   await page.locator("#places li button").last().click();
   assert.equal(await page.locator(".place").count(), 0);
   await page.click("#toast >> text=Rückgängig");
+  await page.locator("#places li").waitFor();
+  await page.click("#source >> text=Wetterweg");
   await page.waitForSelector(".place");
 
   // Rechtsklick auf die Karte: hier entlang
@@ -260,6 +267,112 @@ async function shaped() {
   await page.locator("#course .knots button").first().click();
   await page.click(".menu >> text=Punkt löschen");
   await page.waitForFunction(() => !document.querySelector("#course .knots li"));
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
+/** Einfache Route: zeichnen, auch ohne Vorhersage, speichern und nach Monaten wiederfinden */
+async function sketched() {
+  const now = Math.round(Date.now() / 1000);
+  const old = (i, name, points, days) => ({ id: `alt${i}`, name, points, zones: [], saved: now - days * 86_400, distance: 20 + i });
+  const list = [
+    old(1, "Nach Marstal", [{ lat: 54.425, lon: 10.182 }, { lat: 54.85, lon: 10.54 }], 170),
+    old(2, "Fehmarn Süd", [{ lat: 54.385, lon: 11.0 }, { lat: 54.402, lon: 11.2 }], 90),
+    old(3, "Schlei", [{ lat: 54.391, lon: 10.194 }, { lat: 54.67, lon: 10.05 }], 60),
+    old(4, "Grömitz", [{ lat: 54.085, lon: 10.83 }, { lat: 54.137, lon: 10.97 }], 40),
+    old(5, "Gedser", [{ lat: 54.19, lon: 12.085 }, { lat: 54.56, lon: 11.92 }], 20),
+    { id: "alt6", name: "Ganz alt", points: [{ lat: 54.462, lon: 9.86 }, { lat: 54.425, lon: 10.182 }], zones: [] },
+  ];
+  // Am Handy: tippen zeichnet, die Route kommt in die Liste
+  const small = await open({ ...devices["iPhone 13"], defaultBrowserType: undefined });
+  await small.page.click("#source >> text=Selbst zeichnen");
+  const area = await small.page.locator("#map").boundingBox();
+  for (const [x, y] of [[0.3, 0.4], [0.7, 0.6]]) await small.page.touchscreen.tap(area.x + x * area.width, area.y + y * area.height);
+  assert.equal((await memory(small.page)).course.points.length, 2);
+  await picture(small.page, "handy-zeichnen");
+  await small.page.click("#shaped");
+  await small.page.click("#save");
+  await small.page.click("#source >> text=Meine Routen");
+  assert.equal(await small.page.locator("#saved .route").count(), 1);
+  await small.page.click("#saved .route");
+  await picture(small.page, "handy-routen");
+  assert.deepEqual(small.errors, []);
+  await small.context.close();
+
+  const { page, errors, context } = await open({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: shots ? 2 : 1 });
+  await page.evaluate((l) => localStorage.setItem("sailrouting-routes", JSON.stringify(l)), list);
+  // Vorhersage fehlt: Zeichnen muss trotzdem gehen
+  await page.route("**/forecast/index.json", (r) => r.abort());
+  await page.reload();
+  await page.locator("#status", { hasText: "fehlgeschlagen" }).waitFor();
+  await page.click("#source >> text=Selbst zeichnen");
+  assert.match(await page.textContent("#shape p"), /zuerst der Start/);
+  await picture(page, "zeichnen-leer");
+  const map = await page.locator("#map").boundingBox();
+  const at = (x, y) => [map.x + x * map.width, map.y + y * map.height];
+  for (const p of [at(0.3, 0.3), at(0.5, 0.45), at(0.7, 0.4)]) await page.mouse.click(...p);
+  assert.equal((await memory(page)).course.points.length, 3);
+  assert.match(await page.textContent("#shape p"), /^\d+,\d sm .* bei 5,5 kn$/);
+  assert.match(await page.textContent("#result"), /Ohne Wetter gerechnet/);
+  assert.match(await page.textContent("#course"), /Punkt 1 · \d{3}° · \d+,\d sm/);
+  // Mit Vorhersage kommt das Wetter dazu, die Zeichnung ist noch da
+  await page.unroute("**/forecast/index.json");
+  await page.reload();
+  await page.waitForSelector("#result .verdict", { timeout: 60_000 });
+  assert.equal((await memory(page)).course.points.length, 3);
+  await page.locator("#course .knots button").nth(2).click();
+  // So lange hält das Menü einen nachlaufenden Klick aus
+  await page.waitForTimeout(500);
+  await page.mouse.click(...at(0.1, 0.8));
+  assert.equal((await memory(page)).course.points.length, 3, "Der Tipp schließt nur das Menü");
+  await page.mouse.click(...at(0.8, 0.6));
+  assert.equal((await memory(page)).course.points.length, 4);
+  await page.click("#undo");
+  assert.equal((await memory(page)).course.points.length, 3);
+  await page.click("#shaped");
+  assert.match(await page.getAttribute("#save-name", "placeholder"), /^Vor \S.* – vor /, "Ein Vorschlag, den man wiedererkennt");
+  await page.fill("#save-name", "Abendrunde");
+  await page.click("#save");
+  await page.locator("#save", { hasText: "Gespeichert" }).waitFor();
+  await picture(page, "zeichnen");
+  // Hin und her verliert nichts
+  await page.click("#source >> text=Wetterweg");
+  await page.waitForFunction(() => document.querySelector("#points select")?.selectedOptions[0].textContent.startsWith("Kiel"));
+  await page.click("#source >> text=Selbst zeichnen");
+  assert.equal((await memory(page)).course.points.length, 3);
+  assert.match(await page.textContent("#save"), /Gespeichert/);
+
+  // Wiederfinden: neueste zuerst, nach Monaten, Suche nach Ort
+  await page.click("#source >> text=Meine Routen");
+  const names = () => page.locator("#saved .route b").allTextContents();
+  assert.deepEqual(await names(), ["Abendrunde", "Gedser", "Grömitz", "Schlei", "Fehmarn Süd", "Nach Marstal", "Ganz alt"]);
+  assert.equal(await page.locator("#saved .day").last().textContent(), "Früher");
+  await page.waitForTimeout(600);
+  await picture(page, "routen");
+  await page.fill("#find", "grom");
+  assert.deepEqual(await names(), ["Grömitz"]);
+  await page.fill("#find", "schilksee marstal");
+  assert.deepEqual(await names(), ["Nach Marstal"]);
+  // Auf der Karte antippen
+  await page.waitForTimeout(700);
+  const box = await page.locator("#map").boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await page.locator("#saved .picked", { hasText: "Nach Marstal" }).waitFor();
+  await picture(page, "routen-gewaehlt");
+  await page.click("#saved >> text=Rückweg");
+  await page.waitForFunction(() => document.querySelector("#points select")?.selectedOptions[0].textContent === "Marstal");
+  assert.equal(await page.inputValue("#save-name"), "");
+  // Umbenennen, löschen, zurückholen
+  await page.click("#source >> text=Meine Routen");
+  await page.fill("#find", "");
+  await page.click("#saved >> text=Schlei");
+  await page.click("#saved >> text=Umbenennen");
+  await page.fill("#saved form input", "In die Schlei");
+  await page.keyboard.press("Enter");
+  await page.click("#saved >> text=Löschen");
+  assert.equal((await names()).includes("In die Schlei"), false);
+  await page.click("#toast >> text=Rückgängig");
+  await page.locator("#saved", { hasText: "In die Schlei" }).waitFor();
   assert.deepEqual(errors, []);
   await context.close();
 }
@@ -335,7 +448,7 @@ async function linked() {
 }
 
 try {
-  await Promise.all([desktop(), phone(), linked(), shaped()]);
+  await Promise.all([desktop(), phone(), linked(), shaped(), sketched()]);
   console.log("Seite in Ordnung");
 } finally {
   await browser.close();

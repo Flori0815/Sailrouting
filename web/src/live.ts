@@ -360,6 +360,8 @@ export function startLive({ sheet, client, settings, active, explain, adjust, sw
   return {
     sensors: () => last?.sensors ?? {},
     here: () => last?.values.pos ?? null,
+    /** Simulation oder Aufzeichnung statt der Instrumente */
+    practice: () => !!last?.simulation,
     simplify() {
       if (!expert()) [more, courseUp] = [false, false];
       drawSimulation();
