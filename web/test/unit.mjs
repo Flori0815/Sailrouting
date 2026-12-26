@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { bearing, departures, duration, gpx, legs, moment, oneOff, SAILS } from "../src/plan.ts";
 import { flatten, invent, SCENARIO, windAt } from "../src/weather.ts";
 import { readFileSync } from "node:fs";
+import { simLink } from "../src/sim.ts";
 import { places, run, stamp } from "../src/pilot.ts";
 import { fromLink, toLink } from "../src/link.ts";
 import { digest, origins } from "../src/origins.ts";
@@ -216,6 +217,22 @@ test("Werkzeuge für Claude Code: Einheiten, Häfen, Vorschlag", async () => {
   assert.equal(shown[0].departure, Date.UTC(2026, 6, 1, 8) / 1000);
   assert.throws(() => places([{ lat: 40, lon: 5 }, { name: "Marstal" }], 2, 12), /außerhalb/);
   assert.equal(Date.parse(stamp(summer)) / 1000, summer);
+});
+
+test("Abschnitt als Link für den SailSim", () => {
+  const p = voyage(summer, 4);
+  Object.assign(p.samples[1], { wind: 12.34, gust: 21 });
+  p.samples.forEach((s) => Object.assign(s, { waveFrom: 280, sog: 6, heel: 12, stw: 6, hs: 0.5 }));
+  const l = legs(p);
+  const link = new URL(simLink("Kiel → Marstal", p, l, 0));
+  // Raute: Die Route geht nicht an den Server
+  assert.equal(link.search, "?boot=obrigado");
+  const q = new URLSearchParams(link.hash.slice(1));
+  assert.equal(q.get("titel"), "Kiel → Marstal");
+  const rows = q.get("route").split("_").map((r) => r.split(","));
+  assert.equal(rows.length, l.length);
+  assert.ok(rows.every((r) => r.length === 15 && r.every((v, i) => i === 2 || (v !== "" && Number.isFinite(Number(v))))));
+  assert.deepEqual([Number(rows[0][0]), rows[0][2], Number(rows[0][5])], [summer, l[0].sail, l[0].gust]);
 });
 
 test("Vorschlag als Link", () => {

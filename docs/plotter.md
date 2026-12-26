@@ -34,6 +34,8 @@ Oben rechts steht immer, wie alt Wetter, GPS und Karte sind. Antippen zeigt zu j
 
 **Expertenmodus:** Schalter unten in „Planen“ und in „Boot“, je Gerät gemerkt. Er zeigt zusätzlich Zwischenpunkte, eigene Grenzen, Sperrflächen, Wetterebenen, Isochronen, alle Messwerte, Polare, GPX, erfundenes Wetter und die ganze Einrichtung. Eigene Grenzen und Sperrflächen gelten auch ohne ihn weiter; dann steht es beim Ergebnis dabei.
 
+**Abschnitt im SailSim:** Im Überblick steht unter „Schlag für Schlag“ zu jedem Abschnitt „Ansehen“. Der [SailSim](https://flori0815.github.io/SailSim/) zeigt dann Wind, Wellen und Strom wie vorhergesagt und das Boot mit den geplanten Segeln, daneben Fahrt und Krängung aus Plan und Simulation. Von dort geht es zum nächsten Abschnitt oder in die Böe. Das braucht Internet. Unter Motor zeigt er das Boot unter Segeln, einen Motor kennt er nicht.
+
 ## Planen mit Claude
 
 In der Claude-App unter Code dieses Repo öffnen und schreiben, was ihr vorhabt. Claude lädt den gebauten Planer (`toern.mjs`, liegt neben der Homepage), rechnet selbst mit derselben Vorhersage und schickt einen Link, der den Vorschlag im Planer öffnet. Das läuft über das Abo, ohne Schlüssel. Die Anleitung für Claude steht in `.claude/skills/toern/SKILL.md`. Die Umgebung muss `flori0815.github.io` erlauben.

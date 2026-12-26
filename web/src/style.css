@@ -65,6 +65,16 @@ body[data-view="brief"] #chart { visibility: hidden; }
 #sheet h3 { font-size: 14px; margin: 14px 0 4px; color: var(--soft); }
 #sheet .key { margin: 0; font-size: 13px; color: var(--soft); }
 #sheet .key .dot:not(:first-child) { margin-left: 12px; }
+#sim { width: 100vw; height: 100dvh; max-width: none; max-height: none; padding: 0; border: 0; background: var(--paper); color: var(--ink); }
+#sim[open] { display: flex; flex-direction: column; }
+#sim header { display: flex; align-items: center; gap: 12px; padding: 6px 14px; }
+#sim h2 { margin: 0; }
+#sim small { flex: 1; color: var(--soft); }
+#sim header button { min-height: 48px; padding: 0 20px; }
+#sim iframe { flex: 1; border: 0; }
+a.sim { display: inline-flex; align-items: center; min-height: 34px; }
+.board a.sim { min-height: 44px; }
+@media print { a.sim { display: none; } }
 .origin { border-top: 1px solid var(--line); }
 #panel .origin, .origin { padding: 0; }
 .origin summary { display: flex; align-items: center; min-height: 44px; list-style: none; font-weight: 400; }

@@ -1,4 +1,5 @@
 /** Törnplaner: Punkte setzen, rechnen, Törnplan und Abfahrten zeigen */
+import { simButton, simLink } from "./sim.ts";
 import type { Marker } from "maplibre-gl";
 import { Client } from "./client.ts";
 import { $, attempt, button as knob, field, make } from "./dom.ts";
@@ -417,7 +418,8 @@ function drawTable() {
   const box = $("table");
   box.hidden = !plan;
   if (!plan) return;
-  const body = table.map((l) => {
+  const title = trip().names.join(" → ");
+  const body = table.map((l, i) => {
     const wind = l.wind.map((w) => number(w));
     const row = make(
       "tr",
@@ -427,12 +429,13 @@ function drawTable() {
       make("td", {}, bearing(l.heading), make("br"), `${number(Math.abs(l.twa))}° ${l.twa < 0 ? "Bb" : "Stb"}`),
       make("td", {}, `${wind[0] === wind[1] ? wind[0] : wind.join("–")} kn`, make("br"), `Bö ${number(l.gust)}`),
       make("td", { textContent: number(l.distance, 1) }),
+      make("td", {}, simButton(simLink(title, plan!, table, i))),
     );
     row.onclick = () => setTime(l.start, true);
-    row.onkeydown = (e: KeyboardEvent) => e.key === "Enter" && setTime(l.start, true);
+    row.onkeydown = (e: KeyboardEvent) => e.key === "Enter" && e.target === row && setTime(l.start, true);
     return row;
   });
-  const head = ["Zeit", "Manöver, Segel", "Kurs, Wind ein", "Wind", "sm"].map((t) => make("th", { textContent: t }));
+  const head = ["Zeit", "Manöver, Segel", "Kurs, Wind ein", "Wind", "sm", ""].map((t) => make("th", { textContent: t }));
   box.replaceChildren(make("summary", { textContent: `Schläge im Einzelnen (${table.length})` }), make("table", {}, make("thead", {}, make("tr", {}, ...head)), make("tbody", {}, ...body)));
 }
 
