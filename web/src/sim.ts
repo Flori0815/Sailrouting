@@ -8,18 +8,19 @@ const HOME = "https://flori0815.github.io/SailSim/";
 const ON_BOARD = "sailsim/";
 
 /**
- * Der Link trägt alle Abschnitte, damit man dort weiterblättern kann. Reihenfolge der Werte wie `Leg` in
+ * Der Link trägt alle Abschnitte, damit man dort weiterblättern kann. Der Kanal fehlt, dort wird nicht gesegelt. Reihenfolge der Werte wie `Leg` in
  * SailSim `web/src/route.ts`; Abschnitte trennt `_` vor einer Ziffer, denn Segelnamen enthalten es auch. Es gilt der Teilschritt in der Mitte, nur die Böe ist die stärkste des Abschnitts
  */
 export function simLink(title: string, plan: Plan, legs: Leg[], at: number): string {
-  const route = legs.map((l) => {
+  const sea = legs.filter((l) => !l.canal);
+  const route = sea.map((l) => {
     const middle = (l.start + l.end) / 2;
     const s = plan.samples.findLast((s) => s.time <= middle)!;
     const n = (v: number, digits = 0) => String(Number(v.toFixed(digits)));
     return [n(l.start), n(l.end), l.sail, n(s.wind, 1), n(s.windFrom), n(l.gust, 1), n(s.twa), n(s.hs, 1), n(s.tp, 1), n(s.waveFrom), n(s.drift, 1), n(s.set), n(s.stw, 1), n(s.sog, 1), n(s.heel)].join(",");
   });
   // Der Teil hinter der Raute bleibt im Browser, kein Server bekommt die Route zu sehen
-  return `${HOME}?boot=obrigado#${new URLSearchParams({ titel: title, i: String(at) })}&route=${route.join("_")}`;
+  return `${HOME}?boot=obrigado#${new URLSearchParams({ titel: title, i: String(sea.indexOf(legs[at])) })}&route=${route.join("_")}`;
 }
 
 /** An Bord läuft der Plotter ohne Adresszeile und Zurück-Knopf: dort öffnet sich der SailSim in der Seite */

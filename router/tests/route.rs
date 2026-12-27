@@ -280,7 +280,7 @@ fn starts_at_sea() {
     let set = Settings { harbour: 1.0, motor_speed: 8.0, ..sail_only() };
     let mut first = |at_sea| {
         let ask = Request { points: vec![pos(10.0, 0.0), pos(-10.0, 0.0)], departure: 0.0, settings: set.clone(), zones: vec![], fixed: true, at_sea, brief: false };
-        r.plan(&ask).unwrap().samples[0].sail.clone()
+        r.plan(&ask).unwrap().samples[0].sail
     };
     assert_eq!(first(false), "motor");
     assert_ne!(first(true), "motor");

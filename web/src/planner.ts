@@ -8,11 +8,12 @@ import { expert } from "./expert.ts";
 import type { Glyphs, Kind } from "./glyphs.ts";
 import { HARBOURS } from "./harbours.ts";
 import { area, dot, line, marker, spot, type Feature, type Sheet } from "./map.ts";
-import { at, bearing, dayOf, DEFAULTS, departures, duration, gpx, GROUPS, legs, moment, number, oneOff, onDay, SAILS, type Leg } from "./plan.ts";
+import { at, bearing, dayOf, DEFAULTS, departures, duration, gpx, GROUPS, legs, moment, number, oneOff, onDay, SAILS, type Leg, throughCanal } from "./plan.ts";
 import type { Bench } from "./pilot.ts";
 import { startLibrary } from "./library.ts";
 import { back, identity, outline } from "./routes.ts";
 import { isOpen, nameAt, nameNear, places, show as bubble, shut, startPlaces } from "./places.ts";
+import { dense, thin } from "./canal.ts";
 import { stopsOf, type Stop } from "./schedule.ts";
 import { startShaping } from "./shape.ts";
 import { blocked, judge, miles, VERDICTS, type Trip } from "./trip.ts";
@@ -523,6 +524,7 @@ function drawResult(error: string) {
   box.replaceChildren(
     make("div", { className: "big" }, make("strong", { textContent: duration(p.arrival - p.departure) }), make("span", { textContent: `Ankunft ${onDay(p.arrival)}` })),
     make("p", { className: "facts" }, facts.filter(Boolean).join(" · "), make("br"), `Wind bis ${number(p.maxWind)} kn, Böen ${number(p.maxGust)} kn, Wellen bis ${number(p.maxHs, 1)} m`),
+    ...(throughCanal(table) ? [make("p", { className: "facts", textContent: throughCanal(table) })] : []),
     make("div", { className: `verdict ${level}` }, make("b", { textContent: VERDICTS[level] }), ...reasons.slice(0, 2).map((t) => make("span", { textContent: t })), ...(reasons.length > 2 ? [make("span", { textContent: `Und ${reasons.length - 2} weitere Hinweise im Überblick.` })] : [])),
     ...(!expert() && custom() ? [make("p", { className: "hint custom", textContent: `Gerechnet mit ${custom()} aus dem Expertenmodus.` })] : []),
     make("div", { className: "row" }, make("button", { type: "button", className: "main", textContent: "Alles auf einen Blick", onclick: onward }), button(shape.on ? "Fertig" : "Route anpassen", () => setShape(!shape.on)), ...(drive && !play ? [go] : [])),
@@ -561,8 +563,8 @@ function simplify() {
 }
 
 async function ride() {
-  const points = store.course?.points ?? [...table.map((l) => l.from), goal()];
-  if (!(await attempt(drive!(routeName(), points, store.under !== null, stopsOf(play ? null : plan, table, points, store.course !== null))))) return;
+  const points = dense(store.course?.points ?? [...table.map((l) => l.from), goal()]);
+  if (!(await attempt(drive!(routeName(), points, store.under !== null, stopsOf(play ? null : plan, points))))) return;
   // Eine Übung ist keine Fahrt, und der Rest einer Route keine neue
   if (!practice() && store.under === null) await sailed();
 }
@@ -596,9 +598,9 @@ function drawTrack() {
       features.push(line(all.slice(a, (b < 0 ? all.length - 1 : b) + 1), { kind: "bad" }));
     }
     boat.setLngLat(spot(on.samples[0].pos)).addTo(map);
-  } else if (active() && store.course && store.course.points.length > 1) features.push(line(store.course.points, { kind: "leg", color: "#1757ac", start: departure }));
+  } else if (active() && store.course && store.course.points.length > 1) features.push(line(dense(store.course.points), { kind: "leg", color: "#1757ac", start: departure }));
   sheet.set("voyage", features);
-  sheet.set("offer", active() && offer?.plan ? [line(offer.plan.path)] : []);
+  sheet.set("offer", active() && offer?.plan ? [line(offer.plan.samples.length ? [...offer.plan.samples.map((s) => s.pos), offer.plan.path.at(-1)!] : offer.plan.path)] : []);
   shape.draw();
 }
 map.on("click", "voyage-case", (e) => active() && mode === "none" && !shape.on && e.features?.[0] && setTime(e.features[0].properties.start));
@@ -615,10 +617,10 @@ function drawTable() {
       { tabIndex: 0 },
       make("td", { textContent: at(l.start) }),
       make("td", {}, l.action, make("br"), make("span", { className: "sail", style: `background:${GROUPS[SAILS[l.sail].group].color}` }), SAILS[l.sail].name),
-      make("td", {}, bearing(l.heading), make("br"), `${number(Math.abs(l.twa))}° ${l.twa < 0 ? "Bb" : "Stb"}`),
-      make("td", {}, `${wind[0] === wind[1] ? wind[0] : wind.join("–")} kn`, make("br"), `Bö ${number(l.gust)}`),
+      ...(l.canal ? [make("td"), make("td")] : [make("td", {}, bearing(l.heading), make("br"), `${number(Math.abs(l.twa))}° ${l.twa < 0 ? "Bb" : "Stb"}`),
+      make("td", {}, `${wind[0] === wind[1] ? wind[0] : wind.join("–")} kn`, make("br"), `Bö ${number(l.gust)}`)]),
       make("td", { textContent: number(l.distance, 1) }),
-      make("td", {}, simButton(simLink(title, plan!, table, i))),
+      make("td", {}, l.canal ? "" : simButton(simLink(title, plan!, table, i))),
     );
     row.onclick = () => setTime(l.start, true);
     row.onkeydown = (e: KeyboardEvent) => e.key === "Enter" && e.target === row && setTime(l.start, true);
@@ -1341,7 +1343,7 @@ return {
   adjust(name: string, rest: Pos[]) {
     const own = here();
     if (!own || !rest.length) return toast("Ohne eigene Position geht das nicht");
-    const points = [own, ...rest].map(({ lat, lon }) => ({ lat, lon }));
+    const points = thin([own, ...rest]).map(({ lat, lon }) => ({ lat, lon }));
     browse(false);
     if (drawn()) swap();
     store.points = [points[0], points.at(-1)!];

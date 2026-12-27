@@ -1,4 +1,5 @@
 /** Unterwegs: Plan gegen Stand. Der Plan vom Ablegen liegt auf dem Pi, die Erwartung rechnet der Router ab der eigenen Position */
+import { kmOf, placeAt } from "./canal.ts";
 import type { Client } from "./client.ts";
 import { heading, same } from "./course.ts";
 import { attempt, button, make, renew } from "./dom.ts";
@@ -94,17 +95,21 @@ export function startVoyage({ client, settings }: { client: Client; settings: ()
     const goal = list.at(-1)!;
     const late = goal.time !== null && goal.state !== "done" && dark(goal.time, goal.pos) && !(goal.due !== null && dark(goal.due, goal.pos));
     const changed = list.some((r) => r.due === null) && list.some((r) => r.due !== null);
+    // Im Kanal zählen Schleusen und Liegeplätze, nicht jeder Kilometer
+    const shown = list.filter((r, i) => r.state === "now" || i === 0 || r === goal || kmOf(r.pos) === null || placeAt(r.pos) !== undefined);
     const name = (r: Row, i: number) => {
-      const place = nameAt(r.pos);
+      const place = nameAt(r.pos) ?? placeAt(r.pos);
+      const km = kmOf(r.pos);
+      if (i && km !== null) return `${place ?? "Kanal"} · km ${number(km, km % 1 > 0.05 && km % 1 < 0.95 ? 1 : 0)}`;
       if (!i) return place ?? "Ablegen";
-      const way = `${bearing(heading(list[i - 1].pos, r.pos))} · ${number(miles(list[i - 1].pos, r.pos), 1)} sm`;
+      const way = `${bearing(heading(shown[i - 1].pos, r.pos))} · ${number(miles(shown[i - 1].pos, r.pos), 1)} sm`;
       return place ? `${place} · ${way}` : way;
     };
     renew(
       body,
       make("p", { className: "lead" }, ...headline(list)),
       late ? make("p", { className: "warn", textContent: "Ankunft im Dunkeln, anders als geplant." }) : "",
-      make("table", {}, make("thead", {}, make("tr", {}, ...["", "Abschnitt", "Plan", "Jetzt", ""].map((t) => make("th", { textContent: t })))), make("tbody", {}, ...list.map((r, i) =>
+      make("table", {}, make("thead", {}, make("tr", {}, ...["", "Abschnitt", "Plan", "Jetzt", ""].map((t) => make("th", { textContent: t })))), make("tbody", {}, ...shown.map((r, i) =>
         make("tr", { className: r.state === "next" ? "" : r.state },
           make("td", { textContent: r.state === "done" ? "✓" : r.state === "now" ? "▶" : "", ariaLabel: { done: "erledigt", now: "jetzt", next: "kommt" }[r.state] }),
           make("td", {}, name(r, i), ...notes(r).map((t) => make("small", { textContent: t }))),

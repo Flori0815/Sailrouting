@@ -1,4 +1,5 @@
 /** Überblick: die ganze Törnvorbereitung auf einer Seite, auch zum Drucken */
+import { CANAL } from "./canal.ts";
 import { $, button, make } from "./dom.ts";
 import { expert } from "./expert.ts";
 import { aged } from "./freshness.ts";
@@ -131,7 +132,7 @@ export function startBrief(host: Host) {
       cursor.setAttribute("d", `M${x(time)},34V${bottom}`);
       cursor.removeAttribute("hidden");
       tip.hidden = false;
-      tip.replaceChildren(make("b", { textContent: onDay(time) }), ...[`Wind ${bearing(s.windFrom)} ${number(s.wind)} kn, Böen ${number(s.gust)}`, `Wellen ${number(s.hs, 1)} m, Strom ${number(s.drift, 1)} kn`, `${s.short ? "Kurze Schläge" : SAILS[s.sail].name}, ${number(s.sog, 1)} kn, Lage ${number(s.heel)}°`].map((l) => make("span", { textContent: l })));
+      tip.replaceChildren(make("b", { textContent: onDay(time) }), ...(s.flags & CANAL ? ["Im Nord-Ostsee-Kanal"] : [`Wind ${bearing(s.windFrom)} ${number(s.wind)} kn, Böen ${number(s.gust)}`, `Wellen ${number(s.hs, 1)} m, Strom ${number(s.drift, 1)} kn`, `${s.short ? "Kurze Schläge" : SAILS[s.sail].name}, ${number(s.sog, 1)} kn, Lage ${number(s.heel)}°`]).map((l) => make("span", { textContent: l })));
       tip.style.left = `${x(time) + 230 < wide ? x(time) + 12 : Math.max(0, x(time) - 226)}px`;
       host.setTime(time);
     };
@@ -211,8 +212,8 @@ export function startBrief(host: Host) {
   function table(t: Trip) {
     const rows = t.legs.map((l, i) => {
       const wind = l.wind.map((w) => number(w));
-      const row = make("tr", { onclick: () => host.setTime(l.start) }, ...[at(l.start), l.action, SAILS[l.sail].name, bearing(l.heading), `${number(l.distance, 1)} sm`, `${wind[0] === wind[1] ? wind[0] : wind.join("–")} kn, Bö ${number(l.gust)}`, `${number(l.hs, 1)} m`].map((v) => make("td", { textContent: v })));
-      row.append(make("td", {}, simButton(simLink(t.names.join(" → "), t.plan!, t.legs, i))));
+      const row = make("tr", { onclick: () => host.setTime(l.start) }, ...[at(l.start), l.action, SAILS[l.sail].name, bearing(l.heading), `${number(l.distance, 1)} sm`, `${wind[0] === wind[1] ? wind[0] : wind.join("–")} kn, Bö ${number(l.gust)}`, `${number(l.hs, 1)} m`].map((v, k) => (l.canal && (k === 3 || k > 4) ? "" : v)).map((v) => make("td", { textContent: v })));
+      row.append(make("td", {}, l.canal ? "" : simButton(simLink(t.names.join(" → "), t.plan!, t.legs, i))));
       row.children[2].prepend(make("i", { className: "sail", style: `background:${GROUPS[SAILS[l.sail].group].color}` }));
       return row;
     });

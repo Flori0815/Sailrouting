@@ -1,5 +1,6 @@
 /** Törnvorbereitung: was der Plan für die Crew heißt. Ohne Seite, geprüft in test/unit.mjs */
 import { getPosition, getTimes } from "suncalc";
+import { WAIT } from "./canal.ts";
 import { HARBOURS } from "./harbours.ts";
 import { ago } from "./origins.ts";
 import { at, dayOf, duration, number, onDay, type Leg } from "./plan.ts";
@@ -33,14 +34,15 @@ export const miles = (a: Pos, b: Pos) => Math.hypot(b.lat - a.lat, (b.lon - a.lo
 /** Sonne unter dem Horizont. suncalc rechnet die Brechung ein, darum zählt der Oberrand: halber Durchmesser 0,27° */
 export const dark = (t: number, p: Pos) => getPosition(new Date(t * 1000), p.lat, p.lon).altitude < -0.27;
 
-/** Dunkle Abschnitte der Fahrt [von, bis] */
+/** Im Dunkeln unterwegs [von, bis] */
 export function nights(plan: Plan): [number, number][] {
   const out: [number, number][] = [];
   const step = 300;
   let i = 0;
   for (let t = plan.departure; t < plan.arrival; t += step) {
     while (plan.samples[i + 1]?.time <= t) i++;
-    if (!dark(t, plan.samples[i].pos)) continue;
+    // Am Liegeplatz und in der Schleuse zählt die Nacht nicht
+    if (plan.samples[i].flags & WAIT || !dark(t, plan.samples[i].pos)) continue;
     const last = out.at(-1);
     const next = Math.min(plan.arrival, t + step);
     if (last && last[1] >= t) last[1] = next;

@@ -1,4 +1,5 @@
 /** Rechnen und Formatieren ohne Karte und Seite, geprüft in test/unit.mjs */
+import { stage } from "./canal.ts";
 import { same } from "./course.ts";
 import type { Plan, Pos, Sample, Settings } from "./types.ts";
 
@@ -69,6 +70,8 @@ export interface Leg {
   distance: number;
   /** Was vor diesem Schlag zu tun ist */
   action: string;
+  /** Teilstück im Nord-Ostsee-Kanal, ohne Wind und Kurs */
+  canal: boolean;
 }
 
 function action(before: Sample | undefined, now: Sample): string {
@@ -86,11 +89,18 @@ export function legs(plan: Plan): Leg[] {
     const next = plan.samples[i + 1]?.time ?? plan.arrival;
     const before = plan.samples[i - 1];
     const last = out.at(-1);
+    const part = stage(plan, i);
+    if (part) {
+      if (last?.canal && last.action === part) last.end = next;
+      else out.push({ first: i, from: s.pos, start: s.time, end: next, sail: s.sail, heading: s.heading, twa: 0, wind: [0, 0], gust: 0, hs: 0, distance: 0, action: part, canal: true });
+      out[out.length - 1].distance += (s.sog * (next - s.time)) / 3600;
+      return;
+    }
     const own = s.knot ? plan.knots?.find((k) => same(k, s.pos)) : undefined;
-    const what = action(before, s);
+    const what = last?.canal ? "Weiter auf See" : action(before, s);
     const bend = last ? Math.abs(((s.heading - last.heading + 540) % 360) - 180) : 0;
     if (!last || what !== "Kursänderung" || own || (s.turn && bend >= 8)) {
-      out.push({ first: i, from: s.pos, start: s.time, end: next, sail: s.sail, heading: s.heading, twa: s.twa, wind: [s.wind, s.wind], gust: s.gust, hs: s.hs, distance: 0, action: own?.name && last ? `${what} bei ${own.name}` : what });
+      out.push({ first: i, from: s.pos, start: s.time, end: next, sail: s.sail, heading: s.heading, twa: s.twa, wind: [s.wind, s.wind], gust: s.gust, hs: s.hs, distance: 0, canal: false, action: own?.name && last ? `${what} bei ${own.name}` : what });
     }
     const leg = out[out.length - 1];
     leg.end = next;
@@ -100,6 +110,12 @@ export function legs(plan: Plan): Leg[] {
     leg.distance += (s.sog * (next - s.time)) / 3600;
   });
   return out;
+}
+
+/** Der Kanal in einem Satz, leer ohne Kanal */
+export function throughCanal(table: Leg[]): string {
+  const parts = table.filter((l) => l.canal && l.action !== "Kanal unter Motor").map((l) => (/^(Liegeplatz|Warten)/.test(l.action) ? `${l.action} bis ${at(l.end)}` : `${l.action} ${at(l.start)}`));
+  return table.some((l) => l.canal) ? ["Durch den Nord-Ostsee-Kanal", parts.join(", ")].filter(Boolean).join(": ") : "";
 }
 
 /** Zustand zur Zeit `t`: Ort dazwischen, übrige Werte vom Teilschritt */
@@ -123,7 +139,11 @@ export function gpx(plan: Plan, end: Pos, name: string): string {
 <gpx version="1.1" creator="Sailrouting Obrigado" xmlns="http://www.topografix.com/GPX/1/1">
   <rte>
     <name>${escape(name)}</name>
-${all.map((l, i) => point(l.from, l.start, `WP${String(i + 1).padStart(2, "0")}`, `${l.action}; Kurs ${bearing(l.heading)}, ${SAILS[l.sail].name}`)).join("\n")}
+${all.flatMap((l, i) => [
+    point(l.from, l.start, `WP${String(i + 1).padStart(2, "0")}`, l.canal ? l.action : `${l.action}; Kurs ${bearing(l.heading)}, ${SAILS[l.sail].name}`),
+    // Im Kanal ist der Weg zwischen zwei Punkten nicht gerade
+    ...(l.canal ? plan.samples.slice(l.first + 1, all[i + 1]?.first).map((s, k) => point(s.pos, s.time, `K${String(i + 1).padStart(2, "0")}-${k + 1}`, "Kanal")) : []),
+  ]).join("\n")}
 ${point(end, plan.arrival, "Ziel", "Ankunft")}
   </rte>
 </gpx>

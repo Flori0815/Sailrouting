@@ -1,6 +1,6 @@
 /** Fahrplan: geplante, gefahrene und erwartete Zeiten je Abschnitt. Ohne Karte und Seite, geprüft in test/unit.mjs */
-import { passing } from "./course.ts";
-import { duration, moment, type Leg } from "./plan.ts";
+import { passing, same } from "./course.ts";
+import { duration, moment } from "./plan.ts";
 import type { Plan, Pos } from "./types.ts";
 
 /** Wie `Stop` in bord/src/state.rs */
@@ -33,9 +33,10 @@ export interface Row {
 }
 
 /** Aus dem Törnplan wird beim Ablegen der Fahrplan */
-export function stopsOf(plan: Plan | null, table: Leg[], points: Pos[], own: boolean): Stop[] {
-  const times = !plan ? [] : own ? passing(plan, points) : [...table.map((l) => l.start), plan.arrival];
-  return points.map(({ lat, lon }, i) => ({ pos: { lat, lon }, due: times[i] ?? null, sail: plan && i && times[i - 1] ? moment(plan, points.at(-1)!, times[i - 1]!).sail : null, real: null }));
+export function stopsOf(plan: Plan | null, points: Pos[]): Stop[] {
+  const time = (p: Pos, i: number) => (!plan ? null : i === points.length - 1 ? plan.arrival : (plan.samples.find((s) => same(s.pos, p))?.time ?? null));
+  const times = points.map(time);
+  return points.map(({ lat, lon }, i) => ({ pos: { lat, lon }, due: times[i], sail: plan && i && times[i - 1] !== null ? moment(plan, points.at(-1)!, times[i - 1]!).sail : null, real: null }));
 }
 
 /** Rest der Route neu gerechnet; `points` beginnt mit der eigenen Position */

@@ -10,6 +10,7 @@ import { digest, origins } from "../src/origins.ts";
 import { along, areas, passages } from "../src/report.ts";
 import { blocked, judge, nights, refuges, sun } from "../src/trip.ts";
 import { ahead, rows, signed, stopsOf, verdict } from "../src/schedule.ts";
+import { daylight, dense, inCanal, kmOf, lockAhead, placeAt, stage, thin } from "../src/canal.ts";
 import { back, identity, latest, matches, monthOf, newest, outline } from "../src/routes.ts";
 import { needed } from "../src/detail.ts";
 import { height, nearest, stops, words } from "../src/levels.ts";
@@ -378,9 +379,9 @@ test("Fahrplan: geplant, gefahren, erwartet", () => {
   const p = [10, 10.1, 10.2, 10.3].map((lon) => ({ lat: 54.5, lon }));
   const sample = (i, time, sail, gust = 15) => ({ pos: p[i], time, sail, gust, knot: true, twa: 90, heading: 90 });
   const plan = { departure: 1000, arrival: 4000, path: p, samples: [sample(0, 1000, "voll"), sample(1, 2000, "reff1"), sample(2, 3000, "reff1")] };
-  const stops = stopsOf(plan, [], p, true);
+  const stops = stopsOf(plan, p);
   assert.deepEqual(stops.map((s) => [s.due, s.sail, s.real]), [[1000, null, null], [2000, "voll", null], [3000, "reff1", null], [4000, "reff1", null]]);
-  assert.deepEqual(stopsOf(null, [], p, true).map((s) => s.due), [null, null, null, null]);
+  assert.deepEqual(stopsOf(null, p).map((s) => s.due), [null, null, null, null]);
 
   // Auf dem zweiten Abschnitt, neu gerechnet ab der eigenen Position
   [stops[0].real, stops[1].real] = [1300, 2500];
@@ -393,4 +394,41 @@ test("Fahrplan: geplant, gefahren, erwartet", () => {
   // Ohne Vorhersage bleiben die gefahrenen Zeiten
   assert.deepEqual(rows(stops, 2, []).map((r) => r.time), [1300, 2500, null, null]);
   assert.deepEqual([verdict(900), verdict(-900), verdict(100), signed(900), signed(-900), signed(20)], ["15 min hinter Plan", "15 min vor Plan", "Im Plan", "+15 min", "−15 min", "±0"]);
+});
+
+test("Nord-Ostsee-Kanal: Kilometer, Linie, Stand", () => {
+  const [rendsburg, elbe, foerde] = [{ lat: 54.3143, lon: 9.7129 }, { lat: 53.878, lon: 8.715 }, { lat: 54.425, lon: 10.182 }];
+  assert.equal(Math.round(kmOf(rendsburg)), 66);
+  assert.deepEqual([kmOf(elbe), kmOf(foerde), kmOf({ lat: 53.8862, lon: 9.1347 })], [null, null, null]);
+  assert.equal(placeAt({ lat: 53.8862, lon: 9.1347 }), "Schleuse Brunsbüttel");
+
+  // Zwischen zwei Punkten im Kanal folgt die Linie den Marken, in beiden Richtungen; auf See bleibt sie gerade
+  const west = { lat: 54.0537, lon: 9.3075 };
+  const line = dense([west, rendsburg]);
+  assert.deepEqual([line.length, Math.round(kmOf(line[1])), line.at(-1)], [44, 24, rendsburg]);
+  assert.ok(dense([rendsburg, west]).map(kmOf).every((k, i, all) => !i || k < all[i - 1]));
+  assert.equal(dense([elbe, { lat: 54.17, lon: 7.905 }]).length, 2);
+  // Beim Ändern stören die Marken, Liegeplätze und Enden bleiben
+  assert.equal(thin(line).length, 2);
+
+  // Dezember: 07:30 bis 17:00 MEZ. Sommerzeit: 03:30 bis 23:00 Uhr, das sind 02:30 bis 22:00 MEZ
+  const utc = (s) => Date.parse(s + ":00Z") / 1000;
+  assert.deepEqual(daylight(utc("2026-12-27T12:00")), [utc("2026-12-27T06:30"), utc("2026-12-27T16:00")]);
+  assert.deepEqual(daylight(utc("2026-12-27T17:00")), [utc("2026-12-28T06:30"), utc("2026-12-28T16:00")]);
+  assert.deepEqual(daylight(utc("2026-07-01T12:00")), [utc("2026-07-01T01:30"), utc("2026-07-01T21:00")]);
+
+  const now = utc("2026-12-27T12:00");
+  const east = inCanal(rendsburg, foerde, 0, 5.4, now);
+  assert.deepEqual([east.up, east.vhf, east.next.name], [true, 3, "Borgstedter See"]);
+  assert.ok(Math.abs(east.next.time - now - (4 / 1.852 / 5.4) * 3600) < 60);
+  assert.deepEqual([inCanal(west, elbe, null, 0, now).next, inCanal(west, null, 30, 5, now).vhf], [{ km: 20.7, name: "Weiche Dückerswisch", note: "Nordseite, bis 2,40 m Tiefgang", time: null }, 2]);
+  assert.equal(inCanal(elbe, foerde, 0, 5, now), null);
+  assert.deepEqual([lockAhead({ lat: 53.885, lon: 9.1 }, line)?.vhf, lockAhead({ lat: 53.885, lon: 9.1 }, [elbe])], [13, undefined]);
+
+  // Abschnitte im Törnplan
+  const s = (pos, time, flags) => ({ pos, time, flags, sail: "motor", sog: flags & 128 ? 0 : 5.5, wind: 0, gust: 0, hs: 0, twa: 0, heading: 0, knot: true, turn: true });
+  const gate = { lat: 53.8862, lon: 9.1347 };
+  const plan = { departure: 0, arrival: 5 * 3600, path: [gate, rendsburg], samples: [s(gate, 0, 192), s(gate, 3600, 192), s({ lat: 53.8936, lon: 9.1446 }, 7200, 64), s(west, 10800, 64), s(rendsburg, 14400, 0)] };
+  assert.deepEqual(legs(plan).map((l) => [l.action, l.canal]), [["Warten vor der Schleuse Brunsbüttel", true], ["Schleuse Brunsbüttel", true], ["Kanal unter Motor", true], ["Weiter auf See", false]]);
+  assert.equal(stage(plan, 4), undefined);
 });

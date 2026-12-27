@@ -56,7 +56,6 @@ async function desktop() {
   assert.equal(await page.locator("input[type=password], textarea").count(), 0);
   await picture(page, "einfach");
   await page.locator("#mode label").click();
-  await page.click("#table summary");
   assert.ok((await page.locator("#table tbody tr").count()) > 2);
   assert.equal(await page.locator("#rail [data-go=drive]").isVisible(), false, "Fahrt gibt es nur an Bord");
   await picture(page, "start");
@@ -494,6 +493,8 @@ async function gauges() {
   await page.locator("#points select").nth(1).selectOption({ label: "Cuxhaven" });
   await page.locator("[data-go=brief]").click();
   await page.locator("#levels .low", { hasText: "0,6 m flacher" }).waitFor({ timeout: 60_000 });
+  // Bis der neue Weg fertig ist, steht noch der vorige da: Helgoland bis Warnemünde durch den Kanal
+  for (let i = 0; fine && i < 200 && !loaded.some((u) => u.includes("current_elbe_1")); i++) await page.waitForTimeout(200);
   if (fine) assert.ok(loaded.some((u) => u.includes("current_elbe_1")), "Das feine Raster fehlt");
   await page.locator("#levels .page", { hasText: "Cuxhaven" }).click();
   assert.match(await page.locator("dialog[open]").innerText(), /0,6 m flacher als in der Seekarte.*Heute <b>höher<\/b> als sonst/s);
@@ -504,6 +505,21 @@ async function gauges() {
   assert.match(await page.locator("dialog[open]").innerText(), /HW \d\d:\d\d: 2,5 m tiefer/);
   await page.fill("dialog[open] input", "cux");
   assert.equal(await page.locator("dialog[open] .page").count(), 1);
+  await page.click("dialog[open] >> text=Schließen");
+
+  // Von der Nordsee in die Ostsee geht es durch den Kanal
+  await page.locator("[data-go=plan]").click();
+  await page.locator("#points select").nth(0).selectOption({ label: "Cuxhaven" });
+  await page.locator("#points select").nth(1).selectOption({ label: "Schilksee" });
+  await page.locator("#table tr", { hasText: "Schleuse Kiel-Holtenau" }).waitFor({ state: "attached", timeout: 60_000 });
+  const steps = (await page.locator("#table tbody tr").allTextContents()).join("|");
+  assert.match(steps, /Schleuse Brunsbüttel.*Kanal unter Motor.*Schleuse Kiel-Holtenau.*Weiter auf See/s);
+  assert.match(await page.textContent("#result"), /Durch den Nord-Ostsee-Kanal: .*Schleuse Brunsbüttel \d\d:\d\d.*Schleuse Kiel-Holtenau \d\d:\d\d/);
+  await picture(page, "kanal");
+  await page.locator("[data-go=brief]").click();
+  await page.locator("#brief tr", { hasText: "Kanal unter Motor" }).first().waitFor();
+  assert.match(await page.textContent("#brief"), /Kanal unter Motor mit 10,2 km\/h, 45 min je Schleuse \(Annahme\)/);
+  await picture(page, "kanal-ueberblick");
   assert.deepEqual(errors, []);
   await context.close();
 }
