@@ -7,7 +7,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "node --test test/unit.mjs",
-    "smoke": "node test/smoke.mjs && node test/board.mjs"
+    "smoke": "node test/smoke.mjs && node test/board.mjs && node test/touch.mjs"
   },
   "devDependencies": {
     "@types/geojson": "^7946.0.16",

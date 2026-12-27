@@ -30,6 +30,16 @@ Fünf Ansichten, in der Reihenfolge eines Törns, an Bord und auf der Homepage g
 | **Logbuch** | Eintragen und nachlesen |
 | **Boot** | Herkunft aller Daten, Expertenmodus |
 
+**Mit dem Finger:** Am Bildschirm des Pi geht alles ohne Maus und Tastatur.
+
+- **Text:** Ein Tipp in ein Feld öffnet unten eine deutsche Tastatur, bei Zahlen einen Ziffernblock. Wer eine echte Tastatur ansteckt und tippt, sieht sie nicht mehr. Handys nehmen ihre eigene.
+- **Häfen und andere Listen** öffnen sich bildschirmgroß, mit Suche und den zuletzt benutzten oben.
+- **Ablegen:** Tag antippen, dann −/+ 30 min oder 3 h, oder „Jetzt“.
+- **Zahlen:** − und + neben dem Feld, gedrückt halten zählt weiter.
+- **Karte:** lange drücken öffnet das Menü der Stelle, zwei Finger zoomen.
+
+Zoomen zwei Finger nicht, meldet sich der Bildschirm als Maus. „Boot“ sagt das dann. Abhilfe am Pi: Bildschirm-Einstellungen, Touchscreen, „Multitouch“. Das Installationsskript stellt es um, wenn es die Einstellung findet.
+
 **Woher kommt die Route?** Oben in „Planen“ stehen drei Wege. Danach geht es immer gleich weiter: anpassen, speichern, Überblick, fahren.
 
 - **Wetterweg:** Von, Nach, Ablegen. Der Router sucht den schnellsten Weg.

@@ -417,6 +417,47 @@ summary { cursor: pointer; font-weight: 600; }
 .board .maplibregl-ctrl-group button { width: 44px; height: 44px; }
 [data-theme="night"] .maplibregl-ctrl-group, [data-theme="night"] .maplibregl-ctrl-attrib, [data-theme="night"] .maplibregl-ctrl-scale { filter: invert(1) sepia(1) brightness(0.6); }
 .picking .maplibregl-canvas-container { cursor: crosshair !important; }
+/* Die Meldung liegt über der Karte und darf dort keine Berührung schlucken */
+#toast { pointer-events: none; }
+#toast button { pointer-events: auto; }
+/* Mit dem Finger: nichts unter 48 Bildpunkten. Einzelne Regeln oben sind genauer, darum mit Nachdruck */
+.touch :is(button, select, summary:not(.maplibregl-ctrl *), textarea, .sim, .file), .touch input:not([type="range"], [type="checkbox"]) { min-height: 48px !important; min-width: 48px; }
+.touch :is(a.sim, .file, .todo a, .codes a) { display: inline-flex; align-items: center; min-height: 48px; }
+.touch summary:not(.maplibregl-ctrl *) { display: flex; align-items: center; }
+.touch summary:not(.maplibregl-ctrl *)::before { content: "›"; margin-right: 8px; font-size: 20px; transition: rotate 0.15s; }
+.touch details[open] > summary::before { rotate: 90deg; }
+.touch :is(.field, .todo label) { min-height: 48px; }
+.touch .field input[type="checkbox"], .touch .todo input { width: 28px; height: 28px; }
+.touch .field .expert-switch input { width: 46px; }
+.touch input[type="range"] { height: 48px; margin: 0; }
+.touch input[type="range"]::-webkit-slider-thumb { scale: 1.6; }
+.touch .maplibregl-marker:has(.pin) { padding: 10px; }
+.touch .maplibregl-ctrl-group button { width: 48px; height: 48px; }
+.touch .maplibregl-popup-close-button { width: 48px; }
+.touch :is(tbody tr) { height: 48px; }
+.touch, .touch button { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+.touch :is(input, textarea, pre, #brief p, #key) { -webkit-user-select: text; user-select: text; }
+.stepper { display: flex; gap: 4px; flex: none; }
+.stepper input { width: 76px !important; text-align: center; }
+.stepper button { font-size: 22px; padding: 0; }
+.stepper input::-webkit-inner-spin-button { display: none; }
+.choices button[aria-pressed="true"] { font-weight: 600; }
+.choose .sheet-page { margin-inline: auto; }
+.choose .sheet-page > input { width: 100%; margin-bottom: 12px; }
+.choose iframe { width: 100%; height: 70dvh; border: 0; background: #fff; }
+.choose .choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.clock { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px; margin: 26px 0; }
+.clock strong { font-size: 44px; min-width: 150px; text-align: center; font-variant-numeric: tabular-nums; }
+.clock button, .choose .row button { min-width: 92px; }
+.choose .row { justify-content: center; }
+#keys { position: fixed; z-index: 20; inset: auto 0 0; display: grid; gap: 6px; padding: 8px max(8px, calc(50vw - 520px)) 10px; border-top: 1px solid var(--edge); background: var(--wash); touch-action: none; }
+#keys.number { padding-inline: max(8px, calc(50vw - 230px)); }
+#keys > div { display: flex; gap: 6px; }
+#keys button { flex: 1; min-width: 0; padding: 0; font-size: 20px; }
+#keys .wide { flex: 1.6; font-size: 16px; }
+#keys .space { flex: 5; font-size: 14px; color: var(--soft); }
+#keys output { justify-self: center; font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.typing #panel, .typing .sheet-page, .typing #sheet { padding-bottom: 320px; }
 @media (max-height: 520px) and (min-width: 700px) {
   .rose svg { max-width: 118px; }
   .gauge strong { font-size: 22px; }

@@ -1,4 +1,5 @@
 /** Einrichten: an Bord Quellen, Alarme, Karten und Abgleich; auf der Homepage der Zugang zum Logbuch */
+import { mouseOnly } from "./touch.ts";
 import { $, attempt, button, field, make, toast } from "./dom.ts";
 import { expert, expertSwitch } from "./expert.ts";
 import { row } from "./freshness.ts";
@@ -132,6 +133,7 @@ export function startBoardSetup(active: () => boolean, extras: BoardExtras) {
       make("h2", { textContent: "Woher die Daten kommen" }),
       make("p", { className: "hint", textContent: "Antippen zeigt Urheber, Weg und Stand." }),
       ...stand(extras.origins()),
+      ...(mouseOnly() ? [make("p", { className: "error", textContent: "Dieser Bildschirm meldet sich als Maus. Wischen und Zoomen mit zwei Fingern gehen erst, wenn am Pi in den Bildschirm-Einstellungen für den Touchscreen „Multitouch“ gewählt ist." })] : []),
       expertSwitch(),
       ...(!expert() ? [] : [
       make("h2", { textContent: "Einrichten" }),

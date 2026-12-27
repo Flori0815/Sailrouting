@@ -14,7 +14,9 @@ import { ONLINE, Sheet, type ChartSource } from "./map.ts";
 import { adopt, lastPoints, startPlanner } from "./planner.ts";
 import { startBoardSetup, startHomeSetup } from "./setup.ts";
 import { startShare } from "./share.ts";
+import { startKeys } from "./keys.ts";
 import { startLevels } from "./levels.ts";
+import { startTouch } from "./touch.ts";
 import { startPages } from "./weather-pages.ts";
 import { access, api, BoardStore, GithubStore, LocalStore, type Store } from "./sync.ts";
 
@@ -33,6 +35,9 @@ let view: View = "plan";
 const points = lastPoints();
 const [lat, lon] = [points.map((p) => p.lat), points.map((p) => p.lon)];
 const sheet = new Sheet($("map"), points.length ? [Math.min(...lon), Math.min(...lat), Math.max(...lon), Math.max(...lat)] : [9.8, 54, 12.3, 54.9]);
+
+startTouch();
+startKeys((by) => sheet.map.panBy([0, by], { duration: 200 }));
 
 /** Karten vom Pi, sonst aus dem Netz */
 function charts(s: System | null) {

@@ -109,7 +109,8 @@ kiosk() {
   cat > /usr/local/bin/obrigado-anzeige <<SCRIPT
 #!/bin/sh
 until curl -fs -o /dev/null http://127.0.0.1/api/system; do sleep 1; done
-exec $browser --kiosk --noerrdialogs --disable-infobars --disable-session-crashed-bubble --disable-pinch \\
+# Datum und Uhrzeit in den Feldern auf Deutsch, auch wenn das System englisch läuft
+exec env LANGUAGE=de $browser --kiosk --lang=de --noerrdialogs --disable-infobars --disable-session-crashed-bubble --disable-pinch \\
   --overscroll-history-navigation=0 --autoplay-policy=no-user-gesture-required --password-store=basic \\
   --ozone-platform=wayland http://127.0.0.1/
 SCRIPT
@@ -122,6 +123,10 @@ Name=Plotter Obrigado
 Exec=/usr/local/bin/obrigado-anzeige
 DESKTOP
   chown "$user:$user" "$home/.config/autostart/obrigado.desktop"
+  # Als Maus gemeldet, ließe sich mit dem Finger weder wischen noch zoomen
+  if [ -f "$home/.config/labwc/rc.xml" ]; then
+    sed -i 's/mouseEmulation="yes"/mouseEmulation="no"/g' "$home/.config/labwc/rc.xml"
+  fi
   # Bildschirm nicht abschalten
   if command -v raspi-config >/dev/null 2>&1; then raspi-config nonint do_blanking 1 || true; fi
 }
