@@ -1,5 +1,6 @@
 /** Wasserstand an den Pegeln des BSH: Rechnen und Anzeigen. Alle Höhen in cm über Kartennull */
 import { button, make } from "./dom.ts";
+import { kiosk } from "./keys.ts";
 import { ago } from "./origins.ts";
 import { at, number, onDay } from "./plan.ts";
 import type { Trip } from "./trip.ts";
@@ -126,8 +127,6 @@ export interface Host {
   now: () => number;
 }
 const LAST = "sailrouting-pegel";
-/** Am Bildschirm des Pi führt nichts aus der Seite hinaus */
-const kiosk = () => location.hostname === "127.0.0.1";
 
 export function startLevels(host: Host) {
   const box = make("section", { id: "levels", className: "card" });
@@ -160,7 +159,7 @@ export function startLevels(host: Host) {
       make("p", { className: "legend" }, make("span", {}, "Meter über Kartennull"), ...(seen ? [make("span", {}, make("i", { className: "key wind" }), "gemessen")] : []), make("span", {}, make("i", { className: "key gust" }), seen ? "Vorhersage" : "aus Hoch- und Niedrigwasser")),
       ...(coming.length ? [make("table", { className: "tides" }, make("tbody", {}, ...coming.map(([t, kind, cm, wind]) => make("tr", {}, make("td", { textContent: onDay(t) }), make("td", { textContent: kind === "HW" ? "Hochwasser" : "Niedrigwasser" }), make("td", { textContent: `${number(cm / 100, 1)} m` }), make("td", { textContent: wind ? "" : "nur Tide, ohne Wind" })))))] : []),
       ...(l.texts[g.area] ? [make("h3", { textContent: "Vorhersage des BSH" }), make("p", { textContent: l.texts[g.area] })] : []),
-      ...(kiosk() ? [] : [make("p", {}, make("a", { href: g.url, target: "_blank", rel: "noopener", textContent: "Neuester Stand beim BSH" }))]),
+      ...(kiosk ? [] : [make("p", {}, make("a", { href: g.url, target: "_blank", rel: "noopener", textContent: "Neuester Stand beim BSH" }))]),
       make("p", { className: "hint", textContent: "Daten: Bundesamt für Seeschifffahrt und Hydrographie, CC BY 4.0, auf halbe Stunden und Kartennull umgerechnet. Ohne Gewähr." }),
     );
   }

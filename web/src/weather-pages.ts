@@ -1,5 +1,6 @@
 /** Wetterseiten anderer. An Bord hebt der Pi jede geöffnete als Bild auf, dann geht sie auch ohne Internet */
 import { attempt, button, make, toast } from "./dom.ts";
+import { kiosk } from "./keys.ts";
 import { ago } from "./origins.ts";
 import { api, newId } from "./sync.ts";
 
@@ -16,8 +17,6 @@ interface Page {
 }
 /** Jünger wird beim Öffnen nicht neu geholt */
 const FRESH = 30 * 60;
-/** Am Bildschirm des Pi gibt es keine Adresszeile und keinen Weg zurück: dort keine fremden Seiten im eigenen Fenster */
-const kiosk = location.hostname === "127.0.0.1";
 
 export function startPages(board: boolean) {
   const box = make("section", { id: "pages", className: "card" });
