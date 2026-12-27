@@ -14,7 +14,7 @@ export const area = (points: Pos[], properties = {}): Feature => ({ type: "Featu
 export const circle = (p: Pos, radius: number): Feature =>
   area(Array.from({ length: 48 }, (_, i) => ((a) => ({ lat: p.lat + ((radius / 1852) * Math.cos(a)) / 60, lon: p.lon + ((radius / 1852) * Math.sin(a)) / 60 / Math.cos((p.lat * Math.PI) / 180) }))((i * Math.PI) / 24)));
 
-const SHAPES = ["library", "rings", "past", "voyage", "zones", "steer", "anchor", "vectors", "ships", "knots"] as const;
+const SHAPES = ["library", "rings", "past", "voyage", "offer", "zones", "steer", "anchor", "vectors", "ships", "knots"] as const;
 export type Shape = (typeof SHAPES)[number];
 
 const is = (kind: string): FilterSpecification => ["==", ["get", "kind"], kind];
@@ -27,6 +27,8 @@ const LAYERS: LayerSpecification[] = [
   { id: "voyage", source: "voyage", type: "line", filter: is("leg"), layout: { "line-join": "round" }, paint: { "line-color": ["get", "color"], "line-width": 4.5 } },
   { id: "voyage-nodes", source: "voyage", type: "circle", filter: is("node"), paint: { "circle-radius": 3.5, "circle-color": "#fff", "circle-stroke-color": "#16212e", "circle-stroke-width": 1.5 } },
   { id: "voyage-bad", source: "voyage", type: "line", filter: is("bad"), layout: { "line-cap": "round" }, paint: { "line-color": "#d00000", "line-width": 9, "line-opacity": 0.75 } },
+  { id: "offer-case", source: "offer", type: "line", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#fff", "line-width": 7, "line-opacity": 0.85 } },
+  { id: "offer", source: "offer", type: "line", layout: { "line-join": "round" }, paint: { "line-color": "#6a4ce2", "line-width": 4, "line-dasharray": [2, 1.4] } },
   { id: "zones-fill", source: "zones", type: "fill", filter: is("zone"), paint: { "fill-color": "#a01c1c", "fill-opacity": 0.15 } },
   { id: "zones", source: "zones", type: "line", paint: { "line-color": "#a01c1c", "line-width": 2 } },
   { id: "zones-nodes", source: "zones", type: "circle", filter: is("corner"), paint: { "circle-radius": 5, "circle-color": "#a01c1c" } },

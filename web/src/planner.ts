@@ -2,7 +2,7 @@
 import { simButton, simLink } from "./sim.ts";
 import type { Marker } from "maplibre-gl";
 import { Client } from "./client.ts";
-import { belongs, coordinate, heading, fromPlan, History, insert, kept, passing, type Course, type Knot } from "./course.ts";
+import { belongs, coordinate, heading, fromPlan, History, insert, kept, passing, same, type Course, type Knot } from "./course.ts";
 import { $, attempt, button, field, make, toast } from "./dom.ts";
 import { expert } from "./expert.ts";
 import type { Glyphs, Kind } from "./glyphs.ts";
@@ -47,7 +47,7 @@ const store: Memory = (() => {
   const fresh = { points: START, zones: [], course: null, under: null, title: null, origin: null, other: null, settings: DEFAULTS, scenario: SCENARIO };
   try {
     const old = JSON.parse(localStorage.getItem(STORE) ?? "{}");
-    return { ...fresh, ...old, scenario: { ...SCENARIO, ...old.scenario }, settings: { ...DEFAULTS, ...old.settings, limits: { ...DEFAULTS.limits, ...old.settings?.limits } } };
+    return { ...fresh, ...old, course: old.course?.held ? null : (old.course ?? null), scenario: { ...SCENARIO, ...old.scenario }, settings: { ...DEFAULTS, ...old.settings, limits: { ...DEFAULTS.limits, ...old.settings?.limits } } };
   } catch {
     return fresh;
   }
@@ -87,6 +87,8 @@ let browsing = false;
 const active = () => visible() && !browsing;
 const editing = () => editable() && !browsing;
 const drawn = () => !!store.course?.drawn;
+/** Linie der Crew. Ein Wetterweg, den nur neues Wetter eingefroren hat, ist keine */
+const edited = () => (store.course && !store.course.held ? store.course : null);
 /** Rechnet mit der Vorhersage oder mit erfundenem Wetter */
 let client = real;
 let play: Play | null = null;
@@ -177,10 +179,8 @@ function drawPoints() {
       pin.on("dragend", () => {
         const { lat, lng } = pin.getLngLat();
         const p = { lat, lon: lng };
-        if (store.course || shape.on) return commit(course().points.with(i ? -1 : 0, p));
-        if (!i) store.under = null;
-        store.points[i] = p;
-        reroute();
+        if (edited() || shape.on) return commit(course().points.with(i ? -1 : 0, p));
+        moveEnd(i, p);
       });
       pins.push(pin);
       const select = make("select", { ariaLabel: i === 0 ? "Start" : i === store.points.length - 1 ? "Ziel" : `Wegpunkt ${i}` });
@@ -195,9 +195,7 @@ function drawPoints() {
         const own = here();
         if (select.value === "here" && !own) return drawPoints();
         const [lat, lon] = select.value === "here" ? [own!.lat, own!.lon] : select.value.split(",").map(Number);
-        if (!i) store.under = null;
-        store.points[i] = { lat, lon };
-        reroute();
+        moveEnd(i, { lat, lon });
         overview();
       };
       const remove = make("button", { type: "button", textContent: "✕", ariaLabel: "Punkt entfernen" });
@@ -213,12 +211,16 @@ function drawPoints() {
   showPins();
 }
 /** An einer eigenen Linie stehen nur Start und Ziel als Nadel, dazwischen ihre Punkte */
-const showPins = () => pins.forEach((p, i) => (active() && ((!store.course && !shape.on) || i === 0 || i === pins.length - 1) ? p.addTo(map) : p.remove()));
+const showPins = () => pins.forEach((p, i) => (active() && ((!edited() && !shape.on) || i === 0 || i === pins.length - 1) ? p.addTo(map) : p.remove()));
 
 $("add").onclick = () => setMode(mode === "point" ? "none" : "point");
 $("zone").onclick = () => setMode(mode === "zone" ? "none" : "zone");
 $("turn").onclick = () => {
   if (drawn()) return commit(course().points.toReversed());
+  if (edited()) {
+    commit(course().points.toReversed());
+    return void search(false);
+  }
   store.points.reverse();
   store.under = null;
   reroute();
@@ -233,6 +235,8 @@ when.onchange = () => {
   if (Number.isFinite(t)) departTo(t);
 };
 function departTo(t: number) {
+  settle();
+  if (store.course?.held) store.course = null;
   departure = t;
   when.value = local(t);
   calculate();
@@ -283,14 +287,14 @@ function drawForm() {
 
 // Rechnen
 
-const request = (t: number, brief: boolean): Request => ({ points: store.course?.points ?? store.points, fixed: store.course !== null, atSea: store.under !== null, departure: t, settings: store.settings, zones: store.zones, brief });
+const request = (t: number, brief: boolean): Request => ({ points: brief ? (edited()?.points ?? store.points) : (store.course?.points ?? store.points), fixed: (brief ? edited() : store.course) !== null, atSea: store.under !== null, departure: t, settings: store.settings, zones: store.zones, brief });
 let running = false;
 let again = false;
 let failure = "";
 const trip = (): Trip => ({
   name: store.points.length > 1 ? routeName() : "",
   points: store.points,
-  adjusted: store.course !== null,
+  adjusted: edited() !== null,
   names: store.points.map(title),
   drawn: drawn(),
   zones: store.zones.length,
@@ -306,30 +310,127 @@ const trip = (): Trip => ({
   invented: play !== null,
 });
 let comparing = 0;
+
+// Was für eine Linie ist das, mit welchem Wetter, und gibt es eine bessere?
+
+/** Plan vor dem neuen Wetter, bis der neue da ist */
+let since: { departure: number; arrival: number } | null = null;
+let news = "";
+/** Vorschlag der neuen Suche. Er liegt gestrichelt neben der Linie und gilt erst nach „Übernehmen“ */
+let offer: { points: Knot[]; via: boolean; plan: Plan | null; error: string } | null = null;
+const later = (s: number) => `${duration(Math.abs(s))} ${s < 0 ? "früher" : "später"}`;
+/** Die Crew hat etwas geändert: Vorschlag und Meldung gelten nicht mehr */
+function settle() {
+  offer = null;
+  news = "";
+}
+/** Start oder Ziel versetzen. Eine Linie der Crew bleibt dabei erhalten, den Weg zum neuen Ziel schlägt der Router vor */
+function moveEnd(i: number, p: Pos) {
+  if (edited() && store.points.length > 1 && (i === 0 || i === store.points.length - 1)) {
+    const { points } = course();
+    commit(points.with(i ? -1 : 0, { ...p, mine: true }));
+    [store.title, store.origin] = [null, null];
+    keep();
+    drawKeep();
+    if (!drawn()) void search(false);
+    return;
+  }
+  if (!i) store.under = null;
+  if (store.points.length <= i) store.points.push(p);
+  else store.points[i] = p;
+  reroute();
+}
+async function search(via: boolean) {
+  if (!forecast || store.points.length < 2) return;
+  setShape(false);
+  const mine = kept(course().points);
+  const mark = { points: via ? mine : [mine[0], mine.at(-1)!], via, plan: null as Plan | null, error: "" };
+  offer = mark;
+  drawWay();
+  try {
+    mark.plan = await client.plan({ ...request(departure, false), points: mark.points, fixed: false });
+  } catch (e) {
+    mark.error = (e as Error).message;
+  }
+  if (offer !== mark) return;
+  drawWay();
+  drawTrack();
+  if (mark.plan && active()) sheet.fit([...mark.plan.path, ...(plan?.samples.map((s) => s.pos) ?? [])]);
+}
+function decline() {
+  offer = null;
+  drawWay();
+  drawTrack();
+}
+function accept() {
+  const { points } = offer!;
+  store.points = points.map(({ lat, lon }) => ({ lat, lon }));
+  store.course = null;
+  changed();
+  toast("Neuer Weg übernommen", "Rückgängig", () => travel(history.undo()));
+}
+function drawWay() {
+  const box = $("way");
+  const c = store.course;
+  box.hidden = store.points.length < 2 || !forecast;
+  if (box.hidden) return;
+  const own = c?.points.filter((p, i) => p.mine && i && i < c.points.length - 1).length ?? 0;
+  const line = !c ? "Wetterweg" : c.held ? `Wetterweg, gesucht ${at(c.held)}` : c.drawn ? "Selbst gezeichnet" : own ? `Eure Linie, ${own} ${own === 1 ? "Punkt" : "Punkte"} von euch` : "Eure Linie";
+  const weather = play ? "erfundenes Wetter" : `Wetter geholt ${dayOf(forecast!.made) === dayOf(Date.now() / 1000) ? at(forecast!.made) : onDay(forecast!.made)}`;
+  const choice = (name: string, note: string, run: () => void, off = false) => make("button", { type: "button", onclick: run, disabled: off }, make("b", { textContent: name }), make("small", { textContent: note }));
+  box.replaceChildren(
+    make("p", { className: "way" }, make("b", { textContent: line }), ` · ${weather}`),
+    ...(news ? [make("p", { className: "news", textContent: news })] : []),
+    ...(offer ? [proposal(offer, own > 0)] : c ? [
+      make("div", { className: "two" },
+        ...(play ? [] : [choice(renewing ? "Sieht nach …" : "Wetter auffrischen", "Linie bleibt, Zeiten und Segel neu", () => void renew(true), renewing)]),
+        choice("Neuen Weg suchen", "Kommt als Vorschlag daneben", () => void search(false), running)),
+    ] : []),
+  );
+}
+function proposal(o: NonNullable<typeof offer>, points: boolean) {
+  const box = make("div", { className: "offer", role: "group", ariaLabel: "Vorschlag" });
+  const p = o.plan;
+  if (!p && !o.error) return box.append(make("p", { textContent: "Sucht einen neuen Weg …" }), make("div", { className: "row" }, button("Abbrechen", decline))), box;
+  const through = make("input", { type: "checkbox", checked: o.via, role: "switch" });
+  through.onchange = () => void search(through.checked);
+  const [t, d] = p && plan ? [p.arrival - plan.arrival, p.distance - plan.distance] : [0, 0];
+  const equal = p && plan && Math.abs(t) < 60 && Math.abs(d) < 0.1;
+  const bad = plan && blocked(plan).length > 0;
+  box.append(
+    make("b", { textContent: o.error ? "Kein Weg gefunden" : equal ? "Eure Linie ist schon der schnellste Weg" : plan ? `Neuer Weg: ${Math.abs(t) < 60 ? "gleich schnell" : `${duration(Math.abs(t))} ${t < 0 ? "schneller" : "langsamer"}`}, ${Math.abs(d) < 0.1 ? "gleich weit" : `${number(Math.abs(d), 1)} sm ${d < 0 ? "kürzer" : "länger"}`}` : `Neuer Weg: ${number(p!.distance, 1)} sm` }),
+    make("p", { textContent: o.error ? `${o.error}.` : equal ? "" : `Gestrichelt auf der Karte, Ankunft ${onDay(p!.arrival)}.${bad ? " Eure Linie führt über Land oder Flach." : ""}` }),
+    ...(points ? [make("label", { className: "field" }, make("span", { textContent: "Durch unsere Punkte" }), through)] : []),
+    make("div", { className: "row" }, ...(p && !equal ? [button("Übernehmen", accept, { className: "main" })] : []), button(p && !equal ? "Unsere behalten" : "Gut", decline)),
+  );
+  return box;
+}
 /** Nach dem Rechnen gleich zum Ändern öffnen */
 let wanted = false;
 
 const stand = () => ({ points: store.points, zones: store.zones, course: store.course, under: store.under, title: store.title, origin: store.origin, other: store.other });
 const history = new History(stand());
 function changed() {
+  settle();
   history.note(stand());
   refresh();
 }
 /** Andere Punkte für die Suche: Eine geänderte Linie passt dann nicht mehr */
 function reroute() {
-  const had = store.course;
+  const had = edited();
   store.course = null;
   // Woandershin ist es eine andere Route
   if (ends() !== goals) [store.title, store.origin] = [null, null];
   setShape(false);
   changed();
-  if (had) toast("Neuer Wetterweg, eure Anpassung ist weg.", "Rückgängig", () => travel(history.undo()));
+  if (had) toast("Neuer Wetterweg statt eurer Linie", "Rückgängig", () => travel(history.undo()));
 }
 const ends = () => JSON.stringify([store.points[0], store.points.at(-1)]);
 /** Start und Ziel beim letzten Rechnen */
 let goals = ends();
 function travel(to: ReturnType<typeof stand> | null) {
   if (!to) return;
+  settle();
   shut();
   Object.assign(store, to);
   if (drawn() && store.points.length < 2) setShape(true);
@@ -342,11 +443,14 @@ function refresh() {
   drawSource();
   drawKeep();
   drawPoints();
+  recompare();
+  calculate();
+}
+function recompare() {
   comparing++;
   $("departures").replaceChildren();
   $("best").hidden = true;
   $("compare-go").textContent = "Abfahrten vergleichen";
-  calculate();
 }
 
 async function calculate() {
@@ -385,7 +489,12 @@ function show(next: Plan | null, error = "") {
   plan = named(next);
   fluid = null;
   failure = error;
+  if (since) {
+    news = !plan ? "Neues Wetter" : since.departure !== plan.departure ? `Neues Wetter. Ablegen war vorbei, gerechnet ist jetzt ab ${at(plan.departure)}.` : `Neues Wetter: Ankunft ${Math.abs(plan.arrival - since.arrival) < 60 ? "bleibt gleich" : later(plan.arrival - since.arrival)}.`;
+    since = null;
+  }
   table = plan ? legs(plan) : [];
+  drawWay();
   drawResult(error);
   drawCourse();
   drawTrack();
@@ -487,6 +596,7 @@ function drawTrack() {
     boat.setLngLat(spot(on.samples[0].pos)).addTo(map);
   } else if (active() && store.course && store.course.points.length > 1) features.push(line(store.course.points, { kind: "leg", color: "#1757ac", start: departure }));
   sheet.set("voyage", features);
+  sheet.set("offer", active() && offer?.plan ? [line(offer.plan.path)] : []);
   shape.draw();
 }
 map.on("click", "voyage-case", (e) => active() && mode === "none" && !shape.on && e.features?.[0] && setTime(e.features[0].properties.start));
@@ -735,12 +845,14 @@ function course(): Course {
 function commit(points: Knot[]) {
   trying = null;
   const old = course();
-  store.course = { ...old, points };
+  store.course = { ...old, held: undefined, points };
   if (drawn()) {
     store.points = (points.length > 1 ? [points[0], points.at(-1)!] : points).map(({ lat, lon }) => ({ lat, lon }));
     return changed();
   }
   const [a, b] = [points[0], points.at(-1)!];
+  // Zu einem anderen Ziel sagt der alte Wetterweg nichts
+  if (!same(a, old.points[0]) || !same(b, old.points.at(-1)!)) store.course.base = null;
   if (a !== old.points[0]) {
     store.points[0] = { lat: a.lat, lon: a.lon };
     store.under = null;
@@ -782,7 +894,7 @@ function drawBar() {
   const bad = p && blocked(p).length > 0;
   hint.classList.toggle("bad", !!bad);
   hint.replaceChildren(
-    ...(bad ? [`Führt über Land oder Flach${store.zones.length ? " oder durch eine Sperrfläche" : ""}`] : drawn() ? sketch(p) : p && (fluid || store.course) ? [make("b", { textContent: `Ankunft ${at(p.arrival)}` }), ` ${cost(p)}`] : ["Zum Ausweichen die Linie ziehen"]),
+    ...(bad ? [`Führt über Land oder Flach${store.zones.length ? " oder durch eine Sperrfläche" : ""}`] : drawn() ? sketch(p) : p && (fluid || edited()) ? [make("b", { textContent: `Ankunft ${at(p.arrival)}` }), ` ${cost(p)}`] : ["Zum Ausweichen die Linie ziehen"]),
   );
   $<HTMLButtonElement>("undo").disabled = !history.back;
   $<HTMLButtonElement>("redo").disabled = !history.forth;
@@ -791,19 +903,18 @@ function drawCourse() {
   drawBar();
   const box = $("course");
   const c = store.course;
-  box.hidden = !c;
-  $("compare-line").hidden = !c;
-  if (!c) return;
+  box.hidden = !edited();
+  $("compare-line").hidden = !edited();
+  if (!c || c.held) return;
   if (c.drawn) return drawSketch(box, c);
   const times = plan ? passing(plan, c.points) : [];
   const rows = c.points.map((p, i) => ({ p, i })).filter(({ p, i }) => i && i < c.points.length - 1 && (p.mine || expert()));
   const stale = c.base && c.base.departure !== departure;
   box.replaceChildren(
-    make("h2", { id: "h-course", textContent: "Von euch angepasst" }),
+    make("h2", { id: "h-course", textContent: "Eure Punkte" }),
     ...(plan && cost(plan) ? [make("p", { className: "facts", textContent: cost(plan) })] : []),
-    ...(stale ? [make("p", { className: "hint", textContent: `Die Linie stammt vom Wetterweg für ${onDay(c.base!.departure)}. Bei anderem Wind passt vielleicht ein neuer besser.` })] : []),
+    ...(stale ? [make("p", { className: "hint", textContent: `Die Linie stammt vom Wetterweg für ${onDay(c.base!.departure)}. Bei anderem Wind lohnt vielleicht „Neuen Weg suchen“.` })] : []),
     make("ol", { className: "knots" }, ...rows.map(({ p, i }) => make("li", {}, button([times[i] ? at(times[i]!) : "", nameAt(p) ?? (p.mine ? "Euer Punkt" : "Wetterweg"), expert() && !nameAt(p) ? place(p) : ""].filter(Boolean).join(" · "), () => (setShape(true), map.easeTo({ center: spot(p) }), pick(i))), button("✕", () => remove(i), { ariaLabel: "Punkt entfernen" })))),
-    make("div", { className: "row" }, button("Zurück zum Wetterweg", reroute), ...(rows.some(({ p }) => p.mine) ? [button("Wetterweg durch eure Punkte", anew)] : [])),
   );
 }
 /** Punkte der eigenen Zeichnung mit Kurs und Strecke */
@@ -835,11 +946,6 @@ function blank() {
 function remove(i: number) {
   shut();
   commit(course().points.toSpliced(i, 1));
-}
-/** Neue Suche, aber durch die eigenen Punkte */
-function anew() {
-  store.points = kept(store.course!.points);
-  reroute();
 }
 
 /** Punkt angetippt: was man mit ihm machen kann */
@@ -888,12 +994,7 @@ $("shaped").onclick = () => setShape(false);
 
 function setEnd(i: 0 | 1, p: Pos) {
   browse(false);
-  const { points } = store;
-  const q = { lat: p.lat, lon: p.lon };
-  if (!i) store.under = null;
-  if (points.length <= i) points.push(q);
-  else points[i ? points.length - 1 : 0] = q;
-  reroute();
+  moveEnd(i ? Math.max(1, store.points.length - 1) : 0, { lat: p.lat, lon: p.lon });
   setMode("none");
 }
 const spots = startPlaces(
@@ -992,7 +1093,7 @@ function autoName() {
   return name[0].toUpperCase() + name.slice(1);
 }
 const routeName = () => store.under ?? store.title ?? autoName();
-const content = () => `${store.title ?? autoName()} ${identity(store)}`;
+const content = () => `${store.title ?? autoName()} ${identity({ ...store, course: edited() })}`;
 /** Der Eintrag, aus dem die Route stammt, wenn es ihn noch gibt */
 const source = () => library.all().find((r) => r.id === store.origin?.id);
 
@@ -1012,8 +1113,9 @@ function drawKeep() {
 }
 /** Die Route, wie sie jetzt ist, als Eintrag */
 const entry = (id: string, name: string): SavedRoute => {
+  const mine = edited();
   const track = plan ? [...plan.samples.map((s) => s.pos), goal()] : (store.course?.points ?? store.points);
-  return { id, name, points: store.points, zones: store.zones, ...(store.course ? { course: store.course } : {}), shape: outline(track), distance: Math.round(10 * (plan?.distance ?? length(track))) / 10 };
+  return { id, name, points: store.points, zones: store.zones, ...(mine ? { course: mine } : {}), shape: outline(track), distance: Math.round(10 * (plan?.distance ?? length(track))) / 10 };
 };
 const seconds = () => Math.round(Date.now() / 1000);
 async function save(from: SavedRoute | undefined) {
@@ -1027,7 +1129,7 @@ async function save(from: SavedRoute | undefined) {
 async function sailed() {
   const now = { used: seconds() };
   const from = source();
-  const same = from && store.origin!.key === content() ? from : library.all().find((r) => identity(r) === identity(store));
+  const same = from && store.origin!.key === content() ? from : library.all().find((r) => identity(r) === identity({ ...store, course: edited() }));
   const r = same ? { ...same, ...now, trips: (same.trips ?? 0) + 1 } : { ...entry(newId(), `${routeName()}${from && from.name === routeName() ? ", geändert" : ""}`), ...now, trips: 1 };
   const key = content();
   if (!(await library.put(r))) return;
@@ -1057,17 +1159,21 @@ drawKeep();
 setMode("none");
 if (drawn() && store.points.length < 2) setShape(true);
 when.value = local(departure);
+/** Bis wann reicht die Vorhersage? */
+function reach(f: ForecastIndex) {
+  forecast = f;
+  const end = (kind: string) => Math.max(...Object.entries(f.grids).filter(([n]) => n.startsWith(kind)).map(([, g]) => g.start + 3600 * g.hours.at(-1)!));
+  forecastEnd = end("wind");
+  // Fehlt eine Art ganz, steht das schon oben im Zustand
+  dataEnd = Math.min(...(play ? ["wind", "waves"] : ["wind", "waves", "current"]).map(end).filter(Number.isFinite));
+  $("compare-note").textContent = `Alle 30 min, solange Wind, Wellen und Strom bis zur Ankunft vorliegen (bis ${onDay(dataEnd)}).`;
+}
 function begin() {
   const c = client;
   c.ready.then(
   (f) => {
     if (c !== client) return;
-    forecast = f;
-    const end = (kind: string) => Math.max(...Object.entries(f.grids).filter(([n]) => n.startsWith(kind)).map(([, g]) => g.start + 3600 * g.hours.at(-1)!));
-    forecastEnd = end("wind");
-    // Fehlt eine Art ganz, steht das schon oben im Zustand
-    dataEnd = Math.min(...(play ? ["wind", "waves"] : ["wind", "waves", "current"]).map(end).filter(Number.isFinite));
-    $("compare-note").textContent = `Alle 30 min, solange Wind, Wellen und Strom bis zur Ankunft vorliegen (bis ${onDay(dataEnd)}).`;
+    reach(f);
     if (play) {
       $("status").textContent = `Erfundenes Wetter bis ${onDay(forecastEnd)}. Nur zum Ausprobieren.`;
       $("status").className = "";
@@ -1095,9 +1201,55 @@ function begin() {
 }
 begin();
 
+// Wetter auffrischen: Die Linie bleibt, Zeiten und Segel kommen neu
+
+let renewing = false;
+async function renew(asked = false) {
+  if (renewing || play || !forecast) return;
+  renewing = true;
+  drawWay();
+  try {
+    const r = await fetch("forecast/index.json", { cache: "no-cache" });
+    if (!r.ok) throw new Error(`Die Vorhersage fehlt (${r.status})`);
+    if ((await r.json()).made === forecast.made) {
+      if (asked) toast(`Das ist schon die neueste Vorhersage, von ${onDay(forecast.made)}`);
+      return;
+    }
+    await real.renew((f) => {
+      // Wer inzwischen erfundenes Wetter ausprobiert, bekommt die neue Vorhersage beim Zurückschalten
+      if (play) return;
+      const passed = store.under === null && departure < Date.now() / 1000 - 3600;
+      if (plan) since = { departure: plan.departure, arrival: plan.arrival };
+      if (plan && !running && !store.course && store.points.length > 1) {
+        store.course = { ...course(), held: forecast!.made };
+        history.amend(stand());
+      }
+      if (passed) departure = 900 * Math.ceil(Date.now() / 900_000);
+      when.value = local(departure);
+      offer = null;
+      reach(f);
+    });
+    if (play) return;
+    keep();
+    recompare();
+    glyphs.refresh();
+    void calculate();
+  } catch (e) {
+    // Ohne Netz unterwegs ist das normal, dann gilt das alte Wetter weiter
+    if (asked) toast(`Kein neues Wetter: ${(e as Error).message}`);
+  } finally {
+    renewing = false;
+    drawWay();
+  }
+}
+setInterval(() => void renew(), 5 * 60_000);
+document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && void renew());
+
 // Erfundenes Wetter
 
 function pretend(on: boolean) {
+  settle();
+  if (store.course?.held) store.course = null;
   if (client !== real) client.close();
   play = on ? { ...store.scenario, start: 3600 * Math.floor(Date.now() / 3_600_000), origin: store.points[0] ?? START[0] } : null;
   client = play ? new Client(play) : real;

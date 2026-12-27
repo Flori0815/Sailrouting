@@ -19,6 +19,8 @@ export interface Course {
   base: Base | null;
   /** Selbst gezeichnet, ohne Wetterweg */
   drawn?: boolean;
+  /** Wetterweg, den neues Wetter nicht verschieben durfte: gesucht mit der Vorhersage von damals, von der Crew nicht angefasst */
+  held?: number;
 }
 
 /** Derselbe Punkt? Auf dem Weg durch den Router kann sich die letzte Stelle ändern; Punkte liegen dort mindestens 9 m auseinander */
@@ -83,6 +85,10 @@ export class History<T> {
   private now: string;
   constructor(first: T) {
     this.now = JSON.stringify(first);
+  }
+  /** Kein Schritt der Crew: gilt als derselbe Stand */
+  amend(state: T) {
+    this.now = JSON.stringify(state);
   }
   /** Neuer Stand; `false`, wenn sich nichts geändert hat */
   note(state: T): boolean {

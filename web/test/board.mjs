@@ -110,7 +110,7 @@ async function onBoard() {
   // Unterwegs ausweichen: Rest der Route ab der eigenen Position ändern, dann weiterfahren
   await page.click("text=Route ändern");
   await page.locator("#shape").waitFor();
-  assert.match(await page.textContent("#course"), /Von euch angepasst/);
+  assert.match(await page.textContent("#way"), /Eure Linie · Wetter geholt/);
   const chart = await page.locator("#map").boundingBox();
   await page.mouse.click(chart.x + 0.3 * chart.width, chart.y + 0.8 * chart.height, { button: "right" });
   await page.click(".menu >> text=Hier entlang");
