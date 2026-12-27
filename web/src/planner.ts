@@ -258,7 +258,7 @@ const FIELDS: Field[] = [
   ["Motor unter, kn Wind", "0 = nur segeln", (s) => s.motorBelow, (s, v) => (s.motorBelow = v), 0, 12, 0.5],
   ["Fahrt unter Motor, kn", "Annahme, bitte an eure Marschfahrt anpassen", (s) => s.motorSpeed, (s, v) => (s.motorSpeed = v), 2, 8, 0.1],
   ["Motor am Hafen, sm", "Auch in Engstellen; 0 = nie", (s) => s.harbour, (s, v) => (s.harbour = v), 0, 5, 0.1],
-  ["Bremswirkung der Wellen", "1 = Modell, 0,5 = eher wie die Zeitsimulation", (s) => s.limits.waveDrag, (s, v) => (s.limits.waveDrag = v), 0, 1.5, 0.1],
+  ["Bremswirkung der Wellen", "1 = Modell, 0,5 = in hohen Wellen eher wie die Zeitsimulation", (s) => s.limits.waveDrag, (s, v) => (s.limits.waveDrag = v), 0, 1.5, 0.1],
 ];
 const CHECKS: [string, string, (s: Settings) => boolean, (s: Settings, v: boolean) => void][] = [
   ["Code 0 an Bord", "Bis 16 kn scheinbarem Wind", (s) => !s.limits.without.includes("code0"), (s, v) => (s.limits.without = v ? [] : ["code0"])],
