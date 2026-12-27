@@ -75,7 +75,7 @@ export const TOOLS = [
   tool("weather", "Vorhersage an Orten: Wind, Böen, Wellen, Strom. Höchstens 12 Orte und 30 Zeiten.", { points: { ...POINTS, description: "Orte: Hafenname aus der Liste oder lat und lon" }, from: TIME("Beginn"), to: TIME("Ende"), step_hours: { type: "number", description: "Schrittweite, 1 bis 12" } }),
   tool("sea_report", "Amtlicher Seewetterbericht und Warnungen des Deutschen Wetterdienstes für die Gebiete an diesen Orten, im Wortlaut.", { points: POINTS }),
   tool("plan_route", "Rechnet die schnellste Route für dieses Boot zu dieser Abfahrt und meldet Dauer, Wind, Wellen, Segel und Überschreitungen der Grenzen. Ändert nichts im Planer.", { points: POINTS, departure: TIME("Abfahrt") }),
-  tool("compare_departures", "Rechnet dieselbe Route für mehrere Abfahrten, höchstens 16.", { points: POINTS, from: TIME("Erste Abfahrt"), to: TIME("Letzte Abfahrt"), step_hours: { type: "number", description: "Abstand der Abfahrten, mindestens 0.5" } }),
+  tool("compare_departures", "Rechnet dieselbe Route für mehrere Abfahrten, höchstens 16. dark_hours 0 heißt: ganz bei Tageslicht.", { points: POINTS, from: TIME("Erste Abfahrt"), to: TIME("Letzte Abfahrt"), step_hours: { type: "number", description: "Abstand der Abfahrten, mindestens 0.5" } }),
   tool("propose", "Zeigt der Crew einen fertigen Vorschlag mit einem Knopf zum Übernehmen. Vorher mit plan_route rechnen. Bei mehreren Tagen je Etappe ein Aufruf, höchstens drei Alternativen.", {
     title: { type: "string", description: "Kurz, z. B. „Samstag früh nach Marstal“" },
     points: POINTS,
@@ -107,9 +107,9 @@ export function digest(p: Plan, trip: Trip, whole: boolean) {
     comfort: SCALE[r.level].name,
     comfort_reason: r.why,
     least_depth: deepest(r.water),
+    dark_hours: round(nights(p).reduce((a, [x, y]) => a + y - x, 0) / 3600),
     ...(whole
       ? {
-          dark_hours: round(nights(p).reduce((a, [x, y]) => a + y - x, 0) / 3600),
           notes: p.notes,
           harbours_on_the_way: refuges(p, trip.points).map((r) => `${r.name}, ${number(r.distance, 1)} sm neben dem Weg, um ${stamp(r.time)}`),
           legs: legs(p).slice(0, 25).map((l, i) => `${stamp(l.start)} ${l.action}: ${bearing(l.heading)}, ${SAILS[l.sail].name}, Wind ${number(l.wind[0])}–${number(l.wind[1])} kn, Böen ${number(l.gust)}, ${number(l.distance, 1)} sm, ${SCALE[r.legs[i].level].name}${r.legs[i].water ? `, mindestens ${metres(r.legs[i].water)} tief` : ""}`),
@@ -186,7 +186,8 @@ export async function run(b: Bench, name: string, input: Record<string, unknown>
       const out = [];
       for (let i = 0; i < count; i++) {
         const t = from + i * Math.max(1800, step || 0);
-        out.push(await b.plan(p, t, true).then((r) => digest(r, b.trip(), false), (e: Error) => ({ departure: stamp(t), error: e.message })));
+        // Vollständig, nicht kurz: Skala, Tiefe und Dunkelheit brauchen die Teilschritte
+        out.push(await b.plan(p, t, false).then((r) => digest(r, b.trip(), false), (e: Error) => ({ departure: stamp(t), error: e.message })));
       }
       return out;
     }

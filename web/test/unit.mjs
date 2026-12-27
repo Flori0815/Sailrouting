@@ -146,6 +146,13 @@ test("Vergangenes Wetter: Richtung, Böen und Lücken", () => {
   assert.throws(() => pack({ west: 10, south: 54, dlon: 1, dlat: 1, cols: 1, rows: 1 }, [wind], [none]), /nichts/);
 });
 
+test("Vergleich der Abfahrten: Skala aus den Teilschritten, Dunkelheit dabei", async () => {
+  const b = { ...bench(() => {}), plan: async (points, t, brief) => ({ ...voyage(t, 5), ...(brief ? { samples: [] } : {}) }) };
+  const [a] = await run(b, "compare_departures", { points: [{ name: "Hooksiel" }, { name: "Cuxhaven" }], from: "2026-06-21T10:00+02:00", to: "2026-06-21T10:00+02:00", step_hours: 1 }, () => {});
+  assert.notEqual(a.comfort_reason, "keine Teilschritte");
+  assert.equal(a.dark_hours, 0);
+});
+
 // Törnvorbereitung
 
 const H = 3600;
