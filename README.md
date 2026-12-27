@@ -53,7 +53,7 @@ Für jeden Schritt zählt der Wind über dem Wasser, also mit Strom, und die Wel
 - Tiefen gelten bei Kartennull, ohne Tide. Karten kennen meist nur Stufen: „2 m“ heißt 2 bis 5 m.
 - Außerhalb der deutschen Karten (Dänemark) weiß der Router nur aus dem Strömungsmodell, wo Wasser ist. Solche Stücke meldet er.
 - Schutzgebiete mit Befahrensregeln meldet er oder meidet sie auf Wunsch; Schutzzeiten kennt er nicht. Verkehrstrennungsgebiete, Betonnung und militärische Übungen fehlen.
-- Der Nord-Ostsee-Kanal ist kein Segelrevier: bis Brunsbüttel und ab Kiel getrennt planen.
+- Zwischen Nord- und Ostsee geht es unter Motor durch den Nord-Ostsee-Kanal, höchstens 12 km/h und nur in der Tagfahrzeit für Sportboote (Merkblatt der GDWS, April 2026). 45 min je Schleuse sind eine Setzung. Sperrungen, Sicht und Verkehr kennt der Router nicht. Linie und Kilometer kommen aus der Seekarte (`tools/canal.py`).
 - Am Wind gegen Wellen ist die Polare unsicher, siehe SailSim. Der Regler „Bremswirkung der Wellen“ steht dafür bereit.
 
 - Das Urteil „Innerhalb eurer Grenzen“ vergleicht nur mit den eingestellten Grenzen. Es sagt nicht, dass die Fahrt sicher ist.

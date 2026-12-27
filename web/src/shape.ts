@@ -1,5 +1,6 @@
 /** Linie auf der Karte mit Finger oder Maus ändern: Punkt ziehen, Linie ziehen, antippen */
 import type { MapMouseEvent, MapTouchEvent } from "maplibre-gl";
+import { dense } from "./canal.ts";
 import { hit, insert, type Knot } from "./course.ts";
 import { dot, line, spot, type Feature, type Sheet } from "./map.ts";
 import type { Pos } from "./types.ts";
@@ -41,7 +42,7 @@ export function startShaping(sheet: Sheet, host: Shaping) {
     if (!on) return sheet.set("knots", []);
     const points = moving ?? host.points();
     const at = points.map((p) => map.project(spot(p)));
-    const features: Feature[] = moving ? [line(points, { kind: "rubber" })] : [];
+    const features: Feature[] = moving ? [line(dense(points), { kind: "rubber" })] : [];
     if (!moving) at.slice(1).forEach((q, i) => Math.hypot(q.x - at[i].x, q.y - at[i].y) > ROOM && features.push(dot(middle(points[i], points[i + 1]), { kind: "grip" })));
     // Start und Ziel haben ihre eigenen Nadeln
     points.forEach((p, i) => i && i < points.length - 1 && features.push(dot(p, { kind: i === picked ? "picked" : p.mine ? "mine" : "knot" })));

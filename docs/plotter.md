@@ -74,6 +74,15 @@ Zwischen „Wetterweg“ und „Selbst zeichnen“ lässt sich wechseln, ohne ei
 - Unter 3 min Unterschied heißt „Im Plan“, genauer sind Vorhersage und Polare nicht.
 - Der Fahrplan liegt auf dem Pi: Alle Geräte zeigen dasselbe, auch nach einem Neustart. Am Ziel oder mit „Route beenden“ kommt der Vergleich ins Logbuch.
 
+**Durch den Nord-Ostsee-Kanal:** Von Cuxhaven nach Schilksee reicht „Von“ und „Nach“. Der Plan hat dann drei Teile: Elbe mit Wind und Tidenstrom, Kanal unter Motor, Kieler Förde mit dem Wetter zur Zeit der Ausfahrt. Rendsburg, die Gieselauschleuse und Brunsbüttel stehen als Ziele in der Liste.
+
+- **Tempo** ist eure Motorfahrt, höchstens die erlaubten 12 km/h. Je Schleuse sind 45 min gesetzt; das ist eine Annahme, kein amtlicher Wert.
+- **Tagfahrzeit:** Sportboote dürfen Kanal und Zufahrten nur zu festen Zeiten benutzen, im Dezember von 07:30 bis 17:00, im Juni von 03:30 bis 23:00 Uhr. Reicht es nicht mehr bis zum nächsten Liegeplatz, plant er dort die Nacht ein oder wartet vor der Schleuse.
+- **In „Fahrt“** stehen im Kanal statt Wind und Kurs der Kilometer, der UKW-Kanal, der nächste Halt mit Uhrzeit und ob er vor Ende der Tagfahrzeit zu schaffen ist. Vor der Schleuse steht deren UKW-Kanal.
+- **Nicht im Plan:** Sperrungen, Nebel (bei verminderter Sicht ist die Fahrt verboten) und wie lange ihr wirklich wartet. Fragt vor dem Ablegen bei Kiel-Kanal nach.
+
+Tagfahrzeiten, Liegeplätze und Funk stammen aus dem [Merkblatt der GDWS](https://www.gdws.wsv.bund.de/SharedDocs/Downloads/DE/NOK_Befahrungsabgaben/Flyer/PDF_Merkbl_Spobo_dt.pdf), Stand April 2026.
+
 **Eigene Orte:** Auf der Karte lange drücken (Maus: rechte Taste): „Hier entlang“, „Hier starten“, „Hierhin“ oder „Ort merken“. Gemerkte Orte stehen auf der Karte und in „Von“ und „Nach“. Die Liste zum Umbenennen und Löschen liegt unter „Meine Routen“.
 
 **Wetterseiten:** im „Überblick“. Ein Tipp zeigt die Seite. An Bord ruft der Pi sie dabei auf und hebt sie als Bild auf; danach ist sie auf jedem Gerät im Bordnetz auch ohne Internet da, mit ihrem Alter. „Alle für unterwegs holen“ macht das vor dem Ablegen in einem Zug. Es gibt je Seite nur das neueste Bild, und von allein ruft der Pi nichts ab.

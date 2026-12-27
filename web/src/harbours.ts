@@ -7,6 +7,7 @@ export const HARBOURS: [string, [string, number, number][]][] = [
   ["Mecklenburg und Vorpommern", [["Wismar, Timmendorf", 53.99, 11.37], ["Kühlungsborn", 54.16, 11.77], ["Warnemünde", 54.19, 12.085], ["Barhöft", 54.442, 13.045], ["Stralsund", 54.325, 13.11], ["Hiddensee, Nord", 54.61, 13.13], ["Sassnitz", 54.505, 13.66]]],
   ["Dänemark, ohne Tiefenangaben", [["Marstal", 54.85, 10.54], ["Bagenkop", 54.75, 10.66], ["Gedser", 54.56, 11.92], ["Klintholm", 54.95, 12.47], ["Rønne, Bornholm", 55.1, 14.68]]],
   ["Elbe und Deutsche Bucht", [["Cuxhaven", 53.878, 8.715], ["Büsum", 54.115, 8.85], ["Helgoland", 54.17, 7.905], ["Hooksiel", 53.65, 8.09], ["Wangerooge, Harle", 53.81, 7.83], ["Norderney, Riffgat", 53.7, 7.13], ["Borkum", 53.57, 6.77], ["Hörnum, Sylt", 54.755, 8.31], ["List, Sylt", 55.02, 8.45]]],
+  ["Nord-Ostsee-Kanal", [["Brunsbüttel, Kanal", 53.89541, 9.14799], ["Gieselauschleuse", 54.17227, 9.44145], ["Rendsburg, Obereidersee", 54.31432, 9.71287]]],
 ];
 
 export const nameOf = (p: Pos): string | undefined =>

@@ -6,6 +6,7 @@ import { $, attempt, button, make, renew } from "./dom.ts";
 import { circle, dot, line, marker, spot, type Feature, type Sheet } from "./map.ts";
 import { ago, type Sensors } from "./origins.ts";
 import { at, bearing, duration, number, onDay, SAILS } from "./plan.ts";
+import { inCanal, KMH, lockAhead, type Canal } from "./canal.ts";
 import type { Stop } from "./schedule.ts";
 import { api } from "./sync.ts";
 import { startVoyage } from "./voyage.ts";
@@ -235,7 +236,11 @@ export function startLive({ sheet, client, settings, active, explain, adjust, sw
     ];
     const lead = voyage.line();
     const arrival = voyage.arrival() ?? s?.arrival;
-    const next = s
+    const canal = v?.pos && last ? inCanal(v.pos, s?.target ?? null, v.cog, v.sog, last.time) : null;
+    const lock = v?.pos && last?.route && s ? lockAhead(v.pos, last.route.points.slice(s.leg)) : undefined;
+    const next = canal
+      ? passage(canal, v?.sog ?? null, last!.time)
+      : s
       ? make(
           "section",
           { className: "next" },
@@ -243,6 +248,7 @@ export function startLive({ sheet, client, settings, active, explain, adjust, sw
           make("div", {}, make("strong", { textContent: bearing(s.bearing) }), make("span", { textContent: miles(s.distance) })),
           make("p", { className: Math.abs(s.xte) > 0.1 ? "off" : "", textContent: Math.abs(s.xte) < 0.005 ? "Auf der Linie" : `${miles(Math.abs(s.xte))} neben der Linie, nach ${s.xte > 0 ? "Bb" : "Stb"} steuern` }),
           make("p", {}, "Am Ziel ", make("b", { textContent: arrival ? at(arrival) : "–" }), `, noch ${miles(s.rest)}${arrival && last && arrival > last.time ? `, ${duration(arrival - last.time)}` : ""}`),
+          ...(lock ? [make("p", {}, make("b", { textContent: lock.name }), `: UKW ${lock.vhf}, ${lock.call}`)] : []),
         )
       : "";
     const advice = target?.sail ? make("p", { className: "advice" }, "Segel: ", make("b", { textContent: SAILS[target.sail]?.name ?? target.sail }), ...(expert() ? [make("br"), `Polare ${number(target.speed, 1)} kn, Lage ${number(target.heel)}°${good !== null ? `, ihr fahrt ${good}\u00a0%` : ""}`] : [])) : "";
@@ -250,11 +256,28 @@ export function startLive({ sheet, client, settings, active, explain, adjust, sw
       $("live"),
       ...(lead ? [lead] : []),
       ...(next ? [next] : []),
-      rose(v?.awa ?? null, v?.aws ?? null, v?.twa ?? null),
+      ...(canal ? [] : [rose(v?.awa ?? null, v?.aws ?? null, v?.twa ?? null)]),
       make("div", { className: "gauges" }, ...first, ...(more ? rest : [])),
-      ...(advice ? [advice] : []),
+      ...(advice && !canal ? [advice] : []),
       make("div", { className: "row" }, ...(expert() ? [button(more ? "Weniger Werte" : "Mehr Werte", () => ((more = !more), draw()))] : []), ...(s ? [] : [button("Törn planen", () => document.querySelector<HTMLButtonElement>("#rail [data-go=plan]")!.click())])),
       actions(),
+    );
+  }
+
+  /** Im Kanal zählen Kilometer, Liegeplatz, Funk und Tagfahrzeit statt Wind und Kurs */
+  function passage(c: Canal, sog: number | null, now: number) {
+    const [from, end] = c.day;
+    const { time } = c.next;
+    const late = time !== null && time > end;
+    const kmh = sog === null ? null : sog * 1.852;
+    return make(
+      "section",
+      { className: "next" },
+      make("small", { textContent: `Nord-Ostsee-Kanal, Richtung ${c.up ? "Kiel" : "Brunsbüttel"}` }),
+      make("div", {}, make("strong", { textContent: `km ${number(c.km, 1)}` }), make("span", { textContent: `UKW ${c.vhf}` })),
+      make("p", {}, `${c.call}. `, ...(kmh === null ? [] : [make("span", { className: kmh > KMH + 0.3 ? "off" : "", textContent: `${number(kmh, 1)} km/h, erlaubt sind ${KMH}` })])),
+      make("p", {}, "Nächster Halt ", make("b", { textContent: c.next.name }), `, noch ${number(Math.abs(c.next.km - c.km), 1)} km${time ? `, ${at(time)}` : ""}. ${c.next.note}`),
+      make("p", { className: now < from || late ? "off" : "", textContent: now < from ? `Fahren erst wieder ab ${at(from)}` : late ? `Zu spät: Tagfahrzeit endet um ${at(end)}` : time ? `Vor Ende der Tagfahrzeit um ${at(end)}` : `Tagfahrzeit bis ${at(end)}` }),
     );
   }
 

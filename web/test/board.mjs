@@ -138,6 +138,15 @@ async function onBoard() {
   // Der alte Plan bleibt der Vergleich; nur am neuen Punkt gibt es keine geplante Zeit
   assert.equal(changed.stops.at(-1).due, reset.stops.at(-1).due);
   assert.equal(changed.stops.filter((s) => s.due === null).length, 1);
+  // Im Nord-Ostsee-Kanal: Kilometer, Liegeplatz, Funk und Tagfahrzeit statt Wind
+  const put = (r) => page.evaluate((r) => fetch("/api/route", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(r) }).then((a) => a.ok), r);
+  assert.ok(await put({ name: "Kanal", points: [{ lat: 54.3143, lon: 9.7129 }, { lat: 54.3416, lon: 9.7499 }, { lat: 54.3655, lon: 10.1421 }] }));
+  await until(page, "live", "Nord-Ostsee-Kanal, Richtung Kiel");
+  assert.match(await page.textContent("#live"), /km 6\d,\dUKW 3.*Nächster Halt Borgstedter See.*Tagfahrzeit|ab \d\d:\d\d/s);
+  assert.equal(await page.locator("#live .rose").count(), 0);
+  await picture(page, "im-kanal");
+  assert.ok(await put(changed));
+  await until(page, "live", "Zum Wegpunkt");
   // Ein eigener Ort liegt auf dem Pi
   await view(page, "plan");
   await page.mouse.click(chart.x + 0.6 * chart.width, chart.y + 0.8 * chart.height, { button: "right" });

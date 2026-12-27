@@ -2,7 +2,7 @@
 //! Bei Schritten bis 5 sm liegt der Fehler unter 0,1 %.
 pub const RAD: f64 = std::f64::consts::PI / 180.0;
 
-#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Pos {
     pub lat: f64,
     pub lon: f64,

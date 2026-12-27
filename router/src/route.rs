@@ -1,4 +1,5 @@
 //! Anfrage bis fertige Route: Suche, Glätten, Törnplan, Vergleich der Abfahrten.
+use crate::canal::{Canal, Spot, WAIT};
 use crate::chart::{Area, Bounds, Chart, NEAR, RESTRICTED, SHALLOW, UNCHARTED};
 use crate::forecast::Forecast;
 use crate::geo::{polar, vector, Pos};
@@ -44,7 +45,7 @@ pub struct Request {
 }
 
 /// Zustand zu Beginn eines Teilschritts
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Sample {
     pub pos: Pos,
@@ -108,14 +109,22 @@ pub struct Router {
     pub polar: Polar,
     pub chart: Chart,
     pub forecast: Forecast,
-    area: Option<(String, Area)>,
-    /// Letzte Anfrage und welche Stufe aus `PADS` für sie gereicht hat
-    reach: Option<(String, usize)>,
+    canal: Canal,
+    /// Die letzten Gebiete, das neueste vorn: Mit dem Kanal sind es zwei je Törn
+    areas: Vec<(String, Area)>,
+    /// Letzte Anfragen und welche Stufe aus `PADS` für sie gereicht hat
+    reach: Vec<(String, usize)>,
+}
+
+/// Teil des Törns: auf See oder im Kanal
+enum Part {
+    Sea(Vec<Pos>),
+    Canal { spots: Vec<Spot>, enter: bool, leave: bool },
 }
 
 impl Router {
     pub fn new(polar: Polar, chart: Chart, forecast: Forecast) -> Self {
-        Self { polar, chart, forecast, area: None, reach: None }
+        Self { polar, chart, forecast, canal: Canal::default(), areas: vec![], reach: vec![] }
     }
 
     pub fn plan(&mut self, r: &Request) -> Result<Plan, String> {
@@ -125,21 +134,106 @@ impl Router {
         if !r.points.iter().all(|p| p.lat > WHOLE.south && p.lat < WHOLE.north && p.lon > WHOLE.west && p.lon < WHOLE.east) {
             return Err("Ein Punkt liegt außerhalb des Gebiets (Deutsche Bucht bis Bornholm)".into());
         }
-        // Zwischen Nord- und Ostsee liegt im Gebiet nur der Kanal, und dort wird nicht gesegelt
-        let baltic = |p: &Pos| p.lon > 9.4 && p.lat > 53.8;
-        if r.points.windows(2).any(|p| baltic(&p[0]) != baltic(&p[1])) {
-            return Err("Zwischen Nord- und Ostsee führt der Weg durch den Nord-Ostsee-Kanal: Bitte bis Brunsbüttel und ab Kiel getrennt planen".into());
+        let mut plan = Plan { departure: r.departure, arrival: r.departure, ..Default::default() };
+        for (i, part) in self.parts(&r.points).into_iter().enumerate() {
+            match part {
+                Part::Sea(points) => {
+                    let sea = Request { points, departure: plan.arrival, at_sea: r.at_sea && i == 0, settings: r.settings.clone(), zones: r.zones.clone(), ..*r };
+                    plan.append(self.sea(&sea)?);
+                }
+                Part::Canal { spots, enter, leave } => plan.arrival = self.canal.pass(&spots, enter, leave, plan.arrival, r.settings.motor_speed, &mut plan)?,
+            }
         }
+        plan.path.dedup_by(|a, b| a.distance(*b) < 1e-6);
+        summarise(&mut plan);
+        if r.brief {
+            plan.samples.clear();
+        }
+        Ok(plan)
+    }
+
+    /// Zwischen Nord- und Ostsee liegt im Gebiet nur der Kanal
+    fn parts(&self, points: &[Pos]) -> Vec<Part> {
+        const NEAR_GATE: f64 = 0.05;
+        let baltic = |p: Pos| p.lon > 9.4 && p.lat > 53.8;
+        let mut out: Vec<Part> = vec![];
+        let mut before: Option<Pos> = None;
+        let sea = |out: &mut Vec<Part>, p: Pos| match out.last_mut() {
+            Some(Part::Sea(l)) => l.push(p),
+            _ => out.push(Part::Sea(vec![p])),
+        };
+        let lock = |east: bool| -> Spot { (self.canal.locks[usize::from(east)].km, self.canal.at(self.canal.locks[usize::from(east)].km)) };
+        for &p in points {
+            let km = self.canal.find(p);
+            if km.is_none() {
+                match out.last_mut() {
+                    // Aus dem Kanal hinaus
+                    Some(Part::Canal { spots, leave, .. }) => {
+                        let east = baltic(p);
+                        if spots.last().is_none_or(|s| s.0 != lock(east).0) {
+                            spots.push(lock(east));
+                        }
+                        *leave = true;
+                        sea(&mut out, self.canal.gate(east));
+                    }
+                    Some(Part::Sea(_)) if before.is_some_and(|b| baltic(b) != baltic(p)) => {
+                        let east = baltic(p);
+                        sea(&mut out, self.canal.gate(!east));
+                        out.push(Part::Canal { spots: vec![lock(!east), lock(east)], enter: true, leave: true });
+                        sea(&mut out, self.canal.gate(east));
+                    }
+                    _ => {}
+                }
+                sea(&mut out, p);
+            } else if let Some(km) = km {
+                match out.last_mut() {
+                    Some(Part::Canal { spots, .. }) => {
+                        if spots.last().is_some_and(|s| (s.0 - km).abs() < 1e-6) {
+                            spots.pop();
+                        }
+                        spots.push((km, p));
+                    }
+                    Some(Part::Sea(_)) => {
+                        let east = before.is_some_and(baltic);
+                        sea(&mut out, self.canal.gate(east));
+                        let mut spots = vec![lock(east)];
+                        if (spots[0].0 - km).abs() < 1e-6 {
+                            spots.pop();
+                        }
+                        spots.push((km, p));
+                        out.push(Part::Canal { spots, enter: true, leave: false });
+                    }
+                    None => out.push(Part::Canal { spots: vec![(km, p)], enter: false, leave: false }),
+                }
+            }
+            before = Some(p);
+        }
+        if out.len() > 1 {
+            // Ein Punkt gleich vor der Schleuse braucht keinen Weg dorthin
+            let gates = [self.canal.gate(false), self.canal.gate(true)];
+            for part in &mut out {
+                if let Part::Sea(l) = part {
+                    l.dedup_by(|a, b| a.distance(*b) < NEAR_GATE && (gates.contains(a) || gates.contains(b)));
+                }
+            }
+            out.retain(|p| !matches!(p, Part::Sea(l) if l.len() < 2));
+        }
+        out
+    }
+
+    fn sea(&mut self, r: &Request) -> Result<Plan, String> {
         if r.fixed {
             return self.along(r);
         }
         // Vielleicht führt der Weg weiter außen herum. Was gepasst hat, gilt auch für die nächste Abfahrt
         let key = format!("{:?} {:?} {}", r.points, r.zones, r.settings.depth);
-        let first = self.reach.as_ref().filter(|k| k.0 == key).map_or(0, |k| k.1);
+        let first = self.reach.iter().find(|k| k.0 == key).map_or(0, |k| k.1);
         for (i, pad) in PADS.into_iter().enumerate().skip(first) {
             let result = self.within(r, around(&r.points, pad));
             if i + 1 == PADS.len() || !matches!(&result, Err(e) if e.starts_with("Kein ")) {
-                self.reach = Some((key, i));
+                self.reach.retain(|k| k.0 != key);
+                self.reach.insert(0, (key, i));
+                self.reach.truncate(2);
                 return result;
             }
         }
@@ -149,9 +243,12 @@ impl Router {
     fn prepare(&mut self, r: &Request, bounds: Bounds) {
         let set = &r.settings;
         let key = format!("{bounds:?} {} {} {:?}", set.depth, set.avoid_restricted, r.zones);
-        if self.area.as_ref().is_none_or(|a| a.0 != key) {
-            self.area = None;
-            self.area = Some((key, Area::new(&self.chart, &self.forecast, bounds, set.depth, set.avoid_restricted, &r.zones)));
+        if let Some(i) = self.areas.iter().position(|a| a.0 == key) {
+            self.areas.swap(0, i);
+        } else {
+            // Erst Platz machen, dann das neue rechnen
+            self.areas.truncate(1);
+            self.areas.insert(0, (key, Area::new(&self.chart, &self.forecast, bounds, set.depth, set.avoid_restricted, &r.zones)));
         }
     }
 
@@ -168,7 +265,7 @@ impl Router {
             east: ((b.east * GRID).ceil() / GRID).min(WHOLE.east),
         };
         self.prepare(r, bounds);
-        let area = &self.area.as_ref().expect("eben gesetzt").1;
+        let area = &self.areas[0].1;
         let w = World {
             polar: &self.polar,
             forecast: &self.forecast,
@@ -187,17 +284,13 @@ impl Router {
             return Err("Start und Ziel liegen aufeinander".into());
         }
         plan.arrival = self.follow(&w, &path, r.departure, None, step(r.brief), &mut plan)?.0;
-        summarise(&mut plan);
-        if r.brief {
-            plan.samples.clear();
-        }
         Ok(plan)
     }
 
     fn within(&mut self, r: &Request, bounds: Bounds) -> Result<Plan, String> {
         let set = &r.settings;
         self.prepare(r, bounds);
-        let area = &self.area.as_ref().expect("eben gesetzt").1;
+        let area = &self.areas[0].1;
         let mut plan = Plan { departure: r.departure, ..Default::default() };
         let mut points = vec![];
         for (i, p) in r.points.iter().enumerate() {
@@ -241,10 +334,6 @@ impl Router {
         plan.arrival = time;
         if !r.brief {
             plan.isochrones = isochrones(&reached, r.departure, time, 1.25 * coarse);
-        }
-        summarise(&mut plan);
-        if r.brief {
-            plan.samples.clear();
         }
         Ok(plan)
     }
@@ -338,14 +427,17 @@ fn around(points: &[Pos], pad: (f64, f64)) -> Bounds {
     }
 }
 
+/// Zeit, Kosten und Segel an einem Punkt
+type Reached = (f64, f64, Option<Trim>);
+
 /// Nimmt überflüssige Punkte heraus und schiebt die übrigen, solange es die Kosten senkt
 fn smooth(w: &World, mut path: Vec<Pos>, departure: f64, trim: Option<Trim>, size: f64, brief: bool) -> Vec<Pos> {
     let quiet = |_: Pos, _: f64, _: &crate::search::Local, _: &crate::search::Step, _: u8| ();
-    let leg = |a, b, s: (f64, f64, Option<Trim>)| w.leg(a, b, (s.0, s.1), s.2, step(brief), quiet);
+    let leg = |a, b, s: Reached| w.leg(a, b, (s.0, s.1), s.2, step(brief), quiet);
     let mut reach = size;
     for _ in 0..if brief { 1 } else { 3 } {
         // Beste Auswahl der vorhandenen Punkte
-        let mut best: Vec<Option<((f64, f64, Option<Trim>), usize)>> = vec![None; path.len()];
+        let mut best: Vec<Option<(Reached, usize)>> = vec![None; path.len()];
         best[0] = Some(((departure, 0.0, trim), 0));
         for i in 0..path.len() - 1 {
             let Some((state, _)) = best[i] else { continue };
@@ -442,13 +534,26 @@ fn isochrones(reached: &[(Pos, f64)], departure: f64, arrival: f64, cell: f64) -
         .collect()
 }
 
+impl Plan {
+    fn append(&mut self, p: Plan) {
+        self.arrival = p.arrival;
+        self.distance += p.distance;
+        self.tacks += p.tacks;
+        self.gybes += p.gybes;
+        self.path.extend(p.path);
+        self.samples.extend(p.samples);
+        self.isochrones.extend(p.isochrones);
+        self.notes.extend(p.notes);
+    }
+}
+
 fn summarise(plan: &mut Plan) {
     let s = &plan.samples;
     let lasts = |i: usize| s.get(i + 1).map_or(plan.arrival, |n| n.time) - s[i].time;
     let share = |f: &dyn Fn(&Sample) -> bool| (0..s.len()).filter(|i| f(&s[*i])).map(lasts).sum::<f64>().max(0.0) / 3600.0;
     let max = |f: &dyn Fn(&Sample) -> f64| s.iter().map(f).fold(0.0, f64::max);
     let hours = (plan.arrival - plan.departure) / 3600.0;
-    let motor = share(&|s| s.sail == "motor");
+    let motor = share(&|s| s.sail == "motor" && s.flags & WAIT == 0);
     let upwind = share(&|s| s.sail != "motor" && s.twa.abs() < 60.0) / hours.max(1e-6);
     let mut notes = vec![];
     for (hours, text) in [

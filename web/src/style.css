@@ -251,9 +251,10 @@ button.lead { display: grid; gap: 1px; width: 100%; margin-bottom: 8px; padding:
 .next strong { font-size: 32px; line-height: 1.1; }
 .next span { font-size: 20px; font-weight: 600; }
 .next p { margin: 2px 0 0; font-size: 13.5px; }
-.next p.off { font-weight: 700; }
+.next p.off, .next p .off { font-weight: 700; }
+.next p span { font-size: inherit; font-weight: inherit; }
 #live .row { margin-bottom: 6px; }
-#live .row button { flex: 1; min-height: 44px; }
+#live .row button { flex: 1 0 auto; min-height: 44px; padding: 0 10px; }
 .gauge i { font-style: normal; font-size: 13px; margin-left: 3px; color: var(--soft); }
 #panel > [data-view="log"], #setup { padding: 14px 16px; }
 #panel h3 { display: flex; justify-content: space-between; align-items: center; font-size: 14px; margin: 14px 0 6px; }
