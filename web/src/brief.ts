@@ -5,9 +5,11 @@ import { expert } from "./expert.ts";
 import { aged } from "./freshness.ts";
 import type { Origin } from "./origins.ts";
 import { at, bearing, dayOf, duration, GROUPS, moment, number, onDay, SAILS } from "./plan.ts";
+import { assess } from "./rating.ts";
 import { along, synopsis, type Passage } from "./report.ts";
+import { chip, depth, scale, scaleCard } from "./scale.ts";
 import { simButton, simLink } from "./sim.ts";
-import { judge, nights, refuges, span, summary, sun, VERDICTS, type Trip } from "./trip.ts";
+import { besides, judge, nights, refuges, span, summary, sun, VERDICTS, type Trip } from "./trip.ts";
 import type { Plan, Sample } from "./types.ts";
 
 export interface Host {
@@ -55,8 +57,8 @@ export function startBrief(host: Host) {
     return make(
       "header",
       {},
-      make("div", { className: "lead" }, make("h1", { textContent: t.names.join(" → ") }), make("p", {}, make("b", { textContent: span(p) }), ` · ${duration(p.arrival - p.departure)} · ${number(p.distance, 1)} sm${t.drawn ? " · selbst gezeichnet" : t.adjusted ? " · von euch angepasst" : ""}`)),
-      make("div", { className: `verdict ${level}` }, make("b", { textContent: VERDICTS[level] }), ...reasons.map((r) => make("span", { textContent: r })), make("small", { textContent: "Verglichen wird nur mit den Grenzen, die ihr eingestellt habt. Ob ihr fahrt, entscheidet ihr." })),
+      make("div", { className: "lead" }, make("h1", { textContent: t.names.join(" → ") }), make("p", {}, make("b", { textContent: span(p) }), ` · ${duration(p.arrival - p.departure)} · ${number(p.distance, 1)} sm${t.drawn ? " · selbst gezeichnet" : t.adjusted ? " · von euch angepasst" : ""}`), scale(rated(t))),
+      make("div", { className: `verdict ${level}` }, make("b", { textContent: VERDICTS[level] }), ...besides(reasons).map((r) => make("span", { textContent: r })), make("small", { textContent: "Verglichen wird nur mit den Grenzen, die ihr eingestellt habt. Ob ihr fahrt, entscheidet ihr." })),
       make(
         "div",
         { className: "row acts" },
@@ -209,11 +211,14 @@ export function startBrief(host: Host) {
     return c;
   }
 
+  const rated = (t: Trip) => assess(t.plan!, t.legs, t.settings, t.invented ? null : (t.forecast?.levels ?? null));
+
   function table(t: Trip) {
+    const { legs: how } = rated(t);
     const rows = t.legs.map((l, i) => {
       const wind = l.wind.map((w) => number(w));
       const row = make("tr", { onclick: () => host.setTime(l.start) }, ...[at(l.start), l.action, SAILS[l.sail].name, bearing(l.heading), `${number(l.distance, 1)} sm`, `${wind[0] === wind[1] ? wind[0] : wind.join("–")} kn, Bö ${number(l.gust)}`, `${number(l.hs, 1)} m`].map((v, k) => (l.canal && (k === 3 || k > 4) ? "" : v)).map((v) => make("td", { textContent: v })));
-      row.append(make("td", {}, l.canal ? "" : simButton(simLink(t.names.join(" → "), t.plan!, t.legs, i))));
+      row.append(make("td", {}, depth(how[i])), make("td", {}, chip(how[i])), make("td", {}, l.canal ? "" : simButton(simLink(t.names.join(" → "), t.plan!, t.legs, i))));
       row.children[2].prepend(make("i", { className: "sail", style: `background:${GROUPS[SAILS[l.sail].group].color}` }));
       return row;
     });
@@ -221,7 +226,7 @@ export function startBrief(host: Host) {
       "Schlag für Schlag",
       { className: "card wide legs" },
       make("p", { className: "hint", textContent: "„Ansehen“ zeigt den Abschnitt im SailSim: Wind, Wellen und Strom wie vorhergesagt und wie sich das Boot darin verhält." }),
-      make("div", { className: "scroll" }, make("table", {}, make("thead", {}, make("tr", {}, ...["Zeit", "Manöver", "Segel", "Kurs", "Strecke", "Wind", "Wellen", "SailSim"].map((h) => make("th", { textContent: h })))), make("tbody", {}, ...rows, make("tr", {}, make("td", { textContent: at(t.plan!.arrival) }), make("td", { textContent: "Ankunft", colSpan: 7 }))))),
+      make("div", { className: "scroll" }, make("table", {}, make("thead", {}, make("tr", {}, ...["Zeit", "Manöver", "Segel", "Kurs", "Strecke", "Wind", "Wellen", "Tiefe", "Skala", "SailSim"].map((h) => make("th", { textContent: h })))), make("tbody", {}, ...rows, make("tr", {}, make("td", { textContent: at(t.plan!.arrival) }), make("td", { textContent: "Ankunft", colSpan: 9 }))))),
     );
   }
 
@@ -250,7 +255,7 @@ export function startBrief(host: Host) {
       ...(t.invented ? [make("p", { className: "banner", textContent: "Erfundenes Wetter, nur zum Üben" })] : []),
       headline(t, p, r.warnings.length),
       figures(p, t),
-      make("div", { className: "cards-grid" }, chart(t, p), report(t, r), host.levels.box, host.pages, todo(t), light(p), harbours(t, p), ...(expert() ? [sources()] : []), table(t)),
+      make("div", { className: "cards-grid" }, chart(t, p), scaleCard(rated(t)), report(t, r), host.levels.box, host.pages, todo(t), light(p), harbours(t, p), ...(expert() ? [sources()] : []), table(t)),
       make("p", { className: "hint foot", textContent: `Nicht zur Navigation. Gerechnet aus Vorhersage und Modell der Obrigado, Stand ${onDay(Date.now() / 1000)}.` }),
     );
   }

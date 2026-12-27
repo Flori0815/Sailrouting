@@ -2,6 +2,7 @@
  * Der Planer als Werkzeug für Claude Code (toern.ts): Router, Vorhersage und Seewetterbericht zum Aufrufen.
  * Gerechnet wird immer hier. Nichts gilt, bevor die Crew es übernimmt.
  */
+import { assess, deepest, metres, SCALE } from "./rating.ts";
 import { HARBOURS } from "./harbours.ts";
 import { bearing, duration, legs, number, SAILS } from "./plan.ts";
 import { along } from "./report.ts";
@@ -88,6 +89,7 @@ export const TOOLS = [
 export function digest(p: Plan, trip: Trip, whole: boolean) {
   const s = trip.settings;
   const over = [p.maxWind > s.maxWind && `Wind über ${s.maxWind} kn`, p.maxHs > s.maxHs && `Wellen über ${s.maxHs} m`, p.maxGust > s.maxWind && `Böen über ${s.maxWind} kn`, p.arrival > trip.end && `Vorhersage nur vollständig bis ${stamp(trip.end)}`].filter(Boolean);
+  const r = assess(p, trip.legs.length && trip.plan === p ? trip.legs : legs(p), s, trip.invented ? null : (trip.forecast?.levels ?? null));
   const round = (v: number) => Math.round(v * 10) / 10;
   return {
     departure: stamp(p.departure),
@@ -102,12 +104,15 @@ export function digest(p: Plan, trip: Trip, whole: boolean) {
     upwind_percent: Math.round(100 * p.upwind),
     motor_hours: round(p.motorHours),
     over_limits: over,
+    comfort: SCALE[r.level].name,
+    comfort_reason: r.why,
+    least_depth: deepest(r.water),
     ...(whole
       ? {
           dark_hours: round(nights(p).reduce((a, [x, y]) => a + y - x, 0) / 3600),
           notes: p.notes,
           harbours_on_the_way: refuges(p, trip.points).map((r) => `${r.name}, ${number(r.distance, 1)} sm neben dem Weg, um ${stamp(r.time)}`),
-          legs: legs(p).slice(0, 25).map((l) => `${stamp(l.start)} ${l.action}: ${bearing(l.heading)}, ${SAILS[l.sail].name}, Wind ${number(l.wind[0])}–${number(l.wind[1])} kn, Böen ${number(l.gust)}, ${number(l.distance, 1)} sm`),
+          legs: legs(p).slice(0, 25).map((l, i) => `${stamp(l.start)} ${l.action}: ${bearing(l.heading)}, ${SAILS[l.sail].name}, Wind ${number(l.wind[0])}–${number(l.wind[1])} kn, Böen ${number(l.gust)}, ${number(l.distance, 1)} sm, ${SCALE[r.legs[i].level].name}${r.legs[i].water ? `, mindestens ${metres(r.legs[i].water)} tief` : ""}`),
         }
       : {}),
   };

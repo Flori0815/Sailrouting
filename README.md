@@ -15,13 +15,13 @@ Wetterrouting nur für die Obrigado (Dehler 37 CR). Sucht die schnellste Route a
 | Wasserstand | BSH, Messung und Vorhersage an rund 135 Pegeln | rund 3 Tage |
 | Seewetterbericht, Warnungen | DWD Seewetterdienst, im Wortlaut | 1 bis 5 Tage |
 | Karte, Tiefen, Sperrgebiete | freenauticalchart.net aus Daten des BSH | deutsche Gewässer |
-| Fahrt je Segel | [SailSim](https://github.com/Flori0815/SailSim) | 3 bis 35 kn, Wellen bis 4 m |
+| Fahrt je Segel, Schaukeln | [SailSim](https://github.com/Flori0815/SailSim) | 3 bis 35 kn, Wellen bis 4 m |
 
 `tools/forecast.py` holt die GRIB-Dateien und macht daraus rund 13 MB kleine Raster (davon 5 MB Elbe, die nur lädt, wer dort fährt). Das läuft alle 3 Stunden als GitHub-Aktion (`pages.yml`), denn DWD und BSH lassen den Browser nicht direkt an ihre Dateien. Im Repo landet davon nichts.
 
 **Modelle übereinander:** Der Router nimmt an jedem Ort das feinste Stromraster, das dort Wasser kennt, und blendet an dessen Rand ins nächstgröbere über. Die Reihenfolge ergibt sich aus der Maschenweite. Ein weiteres Detailmodell braucht nur einen Eintrag in `tools/forecast.py` (Name `current_…`). Auf der Elbe weicht das grobe Modell im Mittel um 0,6 bis 0,9 kn vom feinen ab, und oberhalb von Pagensand kennt es fast kein Wasser (27.12.2026). Darum gilt das feine auch noch nach seinem Ende, mit der Tide von 24,8 h davor: Das lag nur 0,2 bis 0,3 kn daneben.
 
-**Wasserstand** steht im Überblick, bezogen auf Kartennull. Die Suche rechnet nicht damit: Sie nimmt die Tiefen der Karte.
+**Wasserstand** steht im Überblick, bezogen auf Kartennull. Die Suche rechnet nicht damit: Sie nimmt die Tiefen der Karte. Danach steht je Abschnitt die geringste Tiefe aus Karte und Pegel.
 
 `tools/chart.py` rechnet die Tiefenkarte (`data/chart.bin.gz`, Zellen von rund 90 m). Nur bei neuen Karten von Hand starten.
 
@@ -56,6 +56,7 @@ Für jeden Schritt zählt der Wind über dem Wasser, also mit Strom, und die Wel
 - Zwischen Nord- und Ostsee geht es unter Motor durch den Nord-Ostsee-Kanal, höchstens 12 km/h und nur in der Tagfahrzeit für Sportboote (Merkblatt der GDWS, April 2026). 45 min je Schleuse sind eine Setzung. Sperrungen, Sicht und Verkehr kennt der Router nicht. Linie und Kilometer kommen aus der Seekarte (`tools/canal.py`).
 - Am Wind gegen Wellen ist die Polare unsicher, siehe SailSim. Der Regler „Bremswirkung der Wellen“ steht dafür bereit.
 
+- **Skala** von Kaffeesegeln bis No-Go (`web/src/rating.ts`): Rollen und Beschleunigung im Cockpit aus der Zeitsimulation von SailSim (`data/motion.json`, erzeugt mit `sailsim motion`). Die Grenzen 0,05, 0,10 und 0,20 g und 2,5, 3 und 6° Rollen stammen aus Nordforsk 1987 ([Lange u. a. 2024](https://doi.org/10.1088/1742-6596/2875/1/012021)) und Tello 2011 ([Iqbal u. a. 2022](https://strathprints.strath.ac.uk/81718/)). Sie gelten für größere Schiffe. Stufen für Lage und Wind, die 15 min für die ganze Route, 0,3 m und 1 m unter dem Kiel und die Reichweite der Pegel sind Setzungen. An echten Fahrten geprüft ist die Skala nicht.
 - Das Urteil „Innerhalb eurer Grenzen“ vergleicht nur mit den eingestellten Grenzen. Es sagt nicht, dass die Fahrt sicher ist.
 - Die Gebiete des Seewetterberichts sind grob nach der Position gewählt. Der ganze Text steht darunter.
 

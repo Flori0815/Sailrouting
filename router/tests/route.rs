@@ -285,3 +285,25 @@ fn starts_at_sea() {
     assert_eq!(first(false), "motor");
     assert_ne!(first(true), "motor");
 }
+
+#[test]
+fn names_the_least_depth_of_every_step() {
+    // Quer über den Weg eine Barre: Schlüssel 7 heißt 3 m, sonst 60, also 29,5 m
+    let mut data = vec![60u8; COLS * ROWS];
+    let bar = |lon: f64| ((lon - 7.0) * 720.0) as usize;
+    let x = bar(pos(6.0, 0.0).lon);
+    (0..ROWS).for_each(|r| data[r * COLS + x] = 7);
+    // Westlich davon ein Stück ohne Karte
+    let (a, b) = (bar(pos(-6.0, 0.0).lon), bar(pos(-4.0, 0.0).lon));
+    (0..ROWS).for_each(|r| data[r * COLS + a..r * COLS + b].fill(127));
+    let meta = Meta { west: 7.0, south: 54.0, per_lon: 720.0, per_lat: 1200.0, cols: COLS, rows: ROWS };
+    let chart = Chart::new(meta, data).unwrap();
+    assert_eq!(chart.shallowest(pos(-3.0, 0.0), pos(5.0, 0.0)), Some(29.5));
+    assert_eq!(chart.shallowest(pos(5.0, 0.0), pos(7.0, 0.0)), Some(3.0));
+    assert_eq!(chart.shallowest(pos(-5.5, 0.0), pos(-4.5, 0.0)), None);
+    let mut r = router(&[(12.0, 0.0)], (0.0, 0.0), |_, _| false);
+    r.chart = chart;
+    let p = go(&mut r, &[pos(-3.0, 0.0), pos(12.0, 0.0)], sail_only());
+    assert_eq!(p.samples.iter().filter(|s| s.depth == Some(3.0)).count(), 1);
+    assert!(p.samples.iter().all(|s| s.depth == Some(3.0) || s.depth == Some(29.5)));
+}

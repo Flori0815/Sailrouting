@@ -54,6 +54,7 @@ async function desktop() {
   // Erste Ebene: nur das Nötige, dann der Expertenmodus
   for (const id of ["#add", "#settings", "#fences", "#invent", "#table", "#layers"]) assert.equal(await page.locator(id).isVisible(), false, id);
   assert.equal(await page.locator("input[type=password], textarea").count(), 0);
+  assert.match(await page.innerText("#result .scale"), /um \d\d:\d\d|wenig Lage/);
   await picture(page, "einfach");
   await page.locator("#mode label").click();
   assert.ok((await page.locator("#table tbody tr").count()) > 2);
@@ -79,6 +80,12 @@ async function desktop() {
   say("Ziel");
   // Überblick: alles auf einer Seite, Haken bleiben
   await page.click("text=Alles auf einen Blick");
+  // Skala und Tiefe für die Route und jeden Abschnitt
+  assert.match(await page.innerText("#brief header .scale"), /(Kaffeesegeln|Angenehm|Sportlich|Ruppig|No-Go).*(Geringste Tiefe \d|Tiefe unbekannt|Tiefe nachsehen)/s);
+  assert.ok((await page.locator(".legs .chip").count()) === (await page.locator(".legs tbody tr").count()) - 1);
+  await page.locator(".scale-card summary").click();
+  await picture(page, "skala");
+  await page.locator(".scale-card summary").click();
   for (const t of ["Wetter unterwegs", "Seewetterbericht", "Wasserstand", "Selbst nachsehen", "Licht", "Häfen am Weg", "Stand der Daten", "Schlag für Schlag"]) assert.ok(await page.locator("#brief h2", { hasText: t }).isVisible(), t);
   assert.match(await page.textContent("#brief h1"), /→ Travemünde/);
   await page.locator(".chart").hover();
@@ -159,10 +166,24 @@ async function desktop() {
 /** Linie auf der Karte finden: Dort wird der Zeiger zur Hand */
 async function online(page, from = 0.4) {
   const box = await page.locator("#map").boundingBox();
+  const grabs = async (x, y) => {
+    await page.mouse.move(x, y);
+    return page.evaluate(() => document.querySelector("canvas.maplibregl-canvas").style.cursor === "grab");
+  };
+  // Vom Rand der Trefferfläche in die Mitte: am Rand eines Punkts träfe der nächste Klick die Linie daneben
+  const centre = async (at, value) => {
+    const end = async (step) => {
+      let v = value;
+      while (Math.abs(v + step - value) < 40 && (await at(v + step))) v += step;
+      return v;
+    };
+    return ((await end(-2)) + (await end(2))) / 2;
+  };
   for (let x = box.x + box.width * from; x < box.x + box.width * 0.75; x += 13)
     for (let y = box.y + 80; y < box.y + box.height - 20; y += 9) {
-      await page.mouse.move(x, y);
-      if (await page.evaluate(() => document.querySelector("canvas.maplibregl-canvas").style.cursor === "grab")) return [x, y];
+      if (!(await grabs(x, y))) continue;
+      const middle = await centre((v) => grabs(x, v), y);
+      return [x, middle];
     }
   assert.fail("Keine Linie gefunden");
 }

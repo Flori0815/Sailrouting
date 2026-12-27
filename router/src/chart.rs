@@ -39,6 +39,14 @@ impl Chart {
         }
         self.data[y as usize * m.cols + x as usize]
     }
+
+    /// Geringste Tiefe unter Kartennull auf der geraden Strecke, m. `None`: nirgends eine Karte.
+    /// Die Karte nennt Tiefenbereiche, hier zählt immer ihr flaches Ende
+    pub fn shallowest(&self, a: Pos, b: Pos) -> Option<f64> {
+        // Halbe Zelle je Schritt wie `Area::samples`
+        let n = (a.distance(b) / 0.025).ceil().max(1.0) as usize;
+        (0..=n).map(|i| self.at(a.lerp(b, i as f64 / n as f64)) & 127).filter(|d| *d != UNKNOWN).min().map(|d| f64::from(d.max(1) - 1) / 2.0)
+    }
 }
 
 /// Grenzen des Rechengebiets: Süd, West, Nord, Ost
