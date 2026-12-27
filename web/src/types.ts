@@ -58,6 +58,8 @@ export interface Sample {
   /** Der Kurs liegt nicht an, es geht mit kurzen Schlägen nach Luv */
   short: boolean;
   tideRepeated: boolean;
+  /** Geringste Tiefe unter Kartennull bis zum nächsten Teilschritt, m; `null` ohne Karte und im Kanal */
+  depth: number | null;
 }
 
 export interface Plan {

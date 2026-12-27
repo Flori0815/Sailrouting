@@ -1,5 +1,5 @@
 //! Anfrage bis fertige Route: Suche, Glätten, Törnplan, Vergleich der Abfahrten.
-use crate::canal::{Canal, Spot, WAIT};
+use crate::canal::{Canal, Spot, CANAL, WAIT};
 use crate::chart::{Area, Bounds, Chart, NEAR, RESTRICTED, SHALLOW, UNCHARTED};
 use crate::forecast::Forecast;
 use crate::geo::{polar, vector, Pos};
@@ -79,6 +79,8 @@ pub struct Sample {
     /// Kurze Schläge, weil der Kurs nicht anliegt
     pub short: bool,
     pub tide_repeated: bool,
+    /// Geringste Tiefe unter Kartennull bis zum nächsten Teilschritt, m; `None` ohne Karte und im Kanal
+    pub depth: Option<f64>,
 }
 
 #[derive(Serialize, Default, Debug)]
@@ -148,6 +150,11 @@ impl Router {
         summarise(&mut plan);
         if r.brief {
             plan.samples.clear();
+        }
+        for i in 0..plan.samples.len() {
+            let from = plan.samples[i].pos;
+            let to = plan.samples.get(i + 1).map(|s| s.pos).or(plan.path.last().copied()).unwrap_or(from);
+            plan.samples[i].depth = (plan.samples[i].flags & CANAL == 0).then(|| self.chart.shallowest(from, to)).flatten();
         }
         Ok(plan)
     }
@@ -384,6 +391,7 @@ impl Router {
                     over: v.over,
                     short: s.short,
                     tide_repeated: l.weather.tide_repeated,
+                    depth: None,
                 });
                 let i = plan.samples.len() - 1;
                 plan.samples[i].sail = name(self.polar.sail(s.trim.sail).0);

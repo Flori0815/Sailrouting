@@ -83,6 +83,22 @@ Zwischen „Wetterweg“ und „Selbst zeichnen“ lässt sich wechseln, ohne ei
 
 Tagfahrzeiten, Liegeplätze und Funk stammen aus dem [Merkblatt der GDWS](https://www.gdws.wsv.bund.de/SharedDocs/Downloads/DE/NOK_Befahrungsabgaben/Flyer/PDF_Merkbl_Spobo_dt.pdf), Stand April 2026.
 
+**Wie wird die Fahrt?** Beim Ergebnis steht eine von fünf Stufen, dazu der Grund und die flachste Stelle. In „Schlag für Schlag“ hat jeder Abschnitt seine eigene Stufe und Tiefe.
+
+| | Heißt |
+|---|---|
+| **Kaffeesegeln** | Der Becher bleibt stehen |
+| **Angenehm** | Lebhaft, aber unter Deck geht noch alles |
+| **Sportlich** | Festhalten, Ölzeug, kochen wird mühsam |
+| **Ruppig** | Anstrengend, nur für eine eingespielte Crew |
+| **No-Go** | Wind, Wellen oder Lage über euren Grenzen, Land oder zu wenig Wasser |
+
+- **Was zählt:** das Größte aus Schaukeln, Lage und scheinbarem Wind. Ein Abschnitt ist so hart wie seine härteste Stelle, die Route so hart wie das, was zusammen mindestens 15 min dauert. Kürzere Spitzen stehen extra dabei, No-Go zählt immer. Der Überblick zeigt, wie lange welche Stufe dauert.
+- **Schaukeln** hat SailSim für die Obrigado gerechnet, je nach Höhe, Länge und Richtung der Wellen.
+- **Geringste Tiefe:** Karte plus Pegel zu der Stunde, in der ihr dort seid. Die Karte nennt Bereiche, etwa 2 bis 5 m; gerechnet wird mit 2 m. Der nächste Pegel zählt in der Nordsee bis 8 sm, in der Ostsee bis 30 sm Abstand, sonst gilt die Karte allein.
+- **Farbe:** orange unter 1 m Wasser unter dem Kiel, rot unter 0,3 m. Beginnt der Bereich der Karte bei 2 m oder tiefer, heißt es dann „Tiefe nachsehen“, denn oft ist dort mehr Wasser. Darunter ist es No-Go.
+- **Nicht dabei:** Brecher, Grundseen, Kreuzsee. Die Stufe ist eine Schätzung, kein Rat zum Auslaufen.
+
 **Eigene Orte:** Auf der Karte lange drücken (Maus: rechte Taste): „Hier entlang“, „Hier starten“, „Hierhin“ oder „Ort merken“. Gemerkte Orte stehen auf der Karte und in „Von“ und „Nach“. Die Liste zum Umbenennen und Löschen liegt unter „Meine Routen“.
 
 **Wetterseiten:** im „Überblick“. Ein Tipp zeigt die Seite. An Bord ruft der Pi sie dabei auf und hebt sie als Bild auf; danach ist sie auf jedem Gerät im Bordnetz auch ohne Internet da, mit ihrem Alter. „Alle für unterwegs holen“ macht das vor dem Ablegen in einem Zug. Es gibt je Seite nur das neueste Bild, und von allein ruft der Pi nichts ab.

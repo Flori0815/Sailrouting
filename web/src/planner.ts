@@ -16,7 +16,9 @@ import { isOpen, nameAt, nameNear, places, show as bubble, shut, startPlaces } f
 import { dense, thin } from "./canal.ts";
 import { stopsOf, type Stop } from "./schedule.ts";
 import { startShaping } from "./shape.ts";
-import { blocked, judge, miles, VERDICTS, type Trip } from "./trip.ts";
+import { blocked, besides, judge, miles, VERDICTS, type Trip } from "./trip.ts";
+import { assess } from "./rating.ts";
+import { chip, depth, scale } from "./scale.ts";
 import { along } from "./report.ts";
 import { KINDS, SCENARIO, surprise, type Play, type Scenario } from "./weather.ts";
 import { LocalStore, newId, type SavedRoute, type Store } from "./sync.ts";
@@ -512,6 +514,8 @@ function show(next: Plan | null, error = "") {
   wanted = false;
 }
 
+const rated = () => assess(plan!, table, store.settings, play ? null : (forecast?.levels ?? null));
+
 function drawResult(error: string) {
   const box = $("result");
   box.hidden = !plan && !error;
@@ -519,12 +523,15 @@ function drawResult(error: string) {
   if (!plan) return box.replaceChildren(make("p", { className: "error", textContent: `${error}.` }));
   const p = plan;
   const facts = [`${number(p.distance, 1)} sm`, p.tacks ? `${p.tacks} ${p.tacks === 1 ? "Wende" : "Wenden"}` : "", p.motorHours > 0.02 ? `${duration(p.motorHours * 3600)} Motor` : ""];
-  const { level, reasons } = judge(trip(), Date.now() / 1000, play ? 0 : along(forecast?.reports ?? {}, p.samples.map((s) => s.pos)).warnings.length);
+  const { level, reasons: all } = judge(trip(), Date.now() / 1000, play ? 0 : along(forecast?.reports ?? {}, p.samples.map((s) => s.pos)).warnings.length);
+  const rating = rated();
+  const reasons = besides(all);
   const go = make("button", { type: "button", textContent: "Diese Route fahren", onclick: () => void ride() });
   box.replaceChildren(
     make("div", { className: "big" }, make("strong", { textContent: duration(p.arrival - p.departure) }), make("span", { textContent: `Ankunft ${onDay(p.arrival)}` })),
     make("p", { className: "facts" }, facts.filter(Boolean).join(" · "), make("br"), `Wind bis ${number(p.maxWind)} kn, Böen ${number(p.maxGust)} kn, Wellen bis ${number(p.maxHs, 1)} m`),
     ...(throughCanal(table) ? [make("p", { className: "facts", textContent: throughCanal(table) })] : []),
+    scale(rating),
     make("div", { className: `verdict ${level}` }, make("b", { textContent: VERDICTS[level] }), ...reasons.slice(0, 2).map((t) => make("span", { textContent: t })), ...(reasons.length > 2 ? [make("span", { textContent: `Und ${reasons.length - 2} weitere Hinweise im Überblick.` })] : [])),
     ...(!expert() && custom() ? [make("p", { className: "hint custom", textContent: `Gerechnet mit ${custom()} aus dem Expertenmodus.` })] : []),
     make("div", { className: "row" }, make("button", { type: "button", className: "main", textContent: "Alles auf einen Blick", onclick: onward }), button(shape.on ? "Fertig" : "Route anpassen", () => setShape(!shape.on)), ...(drive && !play ? [go] : [])),
@@ -610,6 +617,7 @@ function drawTable() {
   box.hidden = !plan;
   if (!plan) return;
   const title = trip().names.join(" → ");
+  const { legs: how } = rated();
   const body = table.map((l, i) => {
     const wind = l.wind.map((w) => number(w));
     const row = make(
@@ -619,14 +627,14 @@ function drawTable() {
       make("td", {}, l.action, make("br"), make("span", { className: "sail", style: `background:${GROUPS[SAILS[l.sail].group].color}` }), SAILS[l.sail].name),
       ...(l.canal ? [make("td"), make("td")] : [make("td", {}, bearing(l.heading), make("br"), `${number(Math.abs(l.twa))}° ${l.twa < 0 ? "Bb" : "Stb"}`),
       make("td", {}, `${wind[0] === wind[1] ? wind[0] : wind.join("–")} kn`, make("br"), `Bö ${number(l.gust)}`)]),
-      make("td", { textContent: number(l.distance, 1) }),
-      make("td", {}, l.canal ? "" : simButton(simLink(title, plan!, table, i))),
+      make("td", {}, number(l.distance, 1), make("br"), depth(how[i])),
+      make("td", {}, chip(how[i]), l.canal ? "" : simButton(simLink(title, plan!, table, i))),
     );
     row.onclick = () => setTime(l.start, true);
     row.onkeydown = (e: KeyboardEvent) => e.key === "Enter" && e.target === row && setTime(l.start, true);
     return row;
   });
-  const head = ["Zeit", "Manöver, Segel", "Kurs, Wind ein", "Wind", "sm", ""].map((t) => make("th", { textContent: t }));
+  const head = ["Zeit", "Manöver, Segel", "Kurs, Wind ein", "Wind", "sm, Tiefe", "Skala"].map((t) => make("th", { textContent: t }));
   box.replaceChildren(make("summary", { textContent: `Schläge im Einzelnen (${table.length})` }), make("table", {}, make("thead", {}, make("tr", {}, ...head)), make("tbody", {}, ...body)));
 }
 

@@ -526,3 +526,24 @@ summary { cursor: pointer; font-weight: 600; }
   .chart svg { max-width: 100%; height: auto; }
   * { print-color-adjust: exact; }
 }
+
+/* Von Kaffeesegeln bis No-Go: --l0 bis --l4, die Farbe steht nie ohne das Wort */
+:root { --l0: #1d7a45; --l1: #2f7f9e; --l2: #b07a00; --l3: #c2500a; --l4: #a01c1c; }
+[data-theme="night"] { --l0: #6c7a4c; --l1: #7a6a5c; --l2: #a8742e; --l3: #c4562c; --l4: #ff6a55; }
+.l0 { --step: var(--l0); } .l1 { --step: var(--l1); } .l2 { --step: var(--l2); } .l3 { --step: var(--l3); } .l4 { --step: var(--l4); }
+.scale { display: grid; gap: 2px; margin: 0 0 12px; font-size: 14px; }
+.scale p { display: flex; align-items: center; gap: 12px; margin: 0 0 2px; }
+.scale strong { font-size: 19px; color: var(--step); }
+.ladder { display: inline-flex; gap: 3px; }
+.ladder i { width: 18px; height: 8px; border-radius: 2px; background: var(--line); }
+.ladder .on { background: var(--step); }
+.chip { display: inline-block; padding: 1px 7px; border: 1.5px solid var(--step); border-radius: 10px; color: var(--step); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+td .little, td .none, td span { white-space: nowrap; }
+.little { color: var(--warn); font-weight: 600; }
+.scale .none, td .none { color: var(--bad); font-weight: 600; }
+.spent { display: flex; gap: 2px; height: 10px; margin: 10px 0; }
+.spent i { background: var(--step); border-radius: 2px; min-width: 3px; }
+.steps { list-style: none; margin: 0 0 8px; padding: 0; }
+.steps li { display: grid; grid-template-columns: 112px 1fr auto; gap: 10px; align-items: center; padding: 5px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.steps li.none { opacity: 0.55; }
+.steps .chip { justify-self: start; }

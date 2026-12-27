@@ -12,9 +12,12 @@ import { blocked, judge, nights, refuges, sun } from "../src/trip.ts";
 import { ahead, rows, signed, stopsOf, verdict } from "../src/schedule.ts";
 import { daylight, dense, inCanal, kmOf, lockAhead, placeAt, stage, thin } from "../src/canal.ts";
 import { back, identity, latest, matches, monthOf, newest, outline } from "../src/routes.ts";
+import { assess, deepest, DRAFT, from, metres, motion, NO_GO, STEPS } from "../src/rating.ts";
 import { needed } from "../src/detail.ts";
 import { height, nearest, stops, words } from "../src/levels.ts";
 import { belongs, coordinate, fromPlan, heading, History, hit, insert, kept, passing } from "../src/course.ts";
+
+import table from "../../data/motion.json" with { type: "json" };
 
 const sample = (over) => ({ pos: { lat: 54, lon: 10 }, time: 0, turn: true, sail: "voll", wind: 10, gust: 14, twa: 45, heading: 90, sog: 6, hs: 0.5, ...over });
 const plan = {
@@ -104,7 +107,7 @@ const settings = { limits: { heel: 25, close: 42, waveDrag: 1, without: ["code0"
 /** Von Kiel nach Osten ab `start`, eine Stunde je Teilschritt */
 const voyage = (start, hours, over = {}) => ({
   departure: start, arrival: start + hours * H, distance: 6 * hours, motorHours: 0, tacks: 0, gybes: 0, maxWind: 15, maxGust: 20, maxHs: 1, maxHeel: 18, upwind: 0, isochrones: [], notes: [],
-  samples: Array.from({ length: hours }, (_, i) => sample({ time: start + i * H, pos: { lat: 54.45, lon: 10.2 + 0.17 * i }, windFrom: 270, drift: 0, set: 0, tp: 3, cog: 90 })),
+  samples: Array.from({ length: hours }, (_, i) => sample({ time: start + i * H, pos: { lat: 54.45, lon: 10.2 + 0.17 * i }, aws: 9, heel: 6, windFrom: 270, drift: 0, set: 0, tp: 3, cog: 90 })),
   ...over,
 });
 const summer = Date.UTC(2026, 6, 1, 6) / 1000;
@@ -431,4 +434,99 @@ test("Nord-Ostsee-Kanal: Kilometer, Linie, Stand", () => {
   const plan = { departure: 0, arrival: 5 * 3600, path: [gate, rendsburg], samples: [s(gate, 0, 192), s(gate, 3600, 192), s({ lat: 53.8936, lon: 9.1446 }, 7200, 64), s(west, 10800, 64), s(rendsburg, 14400, 0)] };
   assert.deepEqual(legs(plan).map((l) => [l.action, l.canal]), [["Warten vor der Schleuse Brunsbüttel", true], ["Schleuse Brunsbüttel", true], ["Kanal unter Motor", true], ["Weiter auf See", false]]);
   assert.equal(stage(plan, 4), undefined);
+});
+
+const calm = { sail: "voll", wind: 8, gust: 10, aws: 9, heel: 6, hs: 0, tp: 3, waveFrom: 0, heading: 0, flags: 0, over: false, depth: 12 };
+const ride = (...steps) => {
+  const samples = steps.map((s, i) => sample({ ...calm, time: summer + i * H, ...s }));
+  return { departure: summer, arrival: summer + steps.length * H, samples };
+};
+const rate = (levels, ...steps) => assess(ride(...steps), legs(ride(...steps)), settings, levels);
+
+test("Schaukeln: trifft die Rasterpunkte, dazwischen gemittelt, darüber wächst es mit", () => {
+  const at = (h, t, f, field) => field[(h * table.tp.length + t) * table.from.length + f];
+  assert.equal(motion(table.hs[2], table.tp[1], table.from[3]).roll, at(2, 1, 3, table.roll));
+  const half = motion((table.hs[1] + table.hs[2]) / 2, table.tp[2], table.from[0]).heave;
+  assert.ok(Math.abs(half - (at(1, 2, 0, table.heave) + at(2, 2, 0, table.heave)) / 2) < 1e-9);
+  const top = table.hs.at(-1);
+  assert.ok(Math.abs(motion(2 * top, 8, 90).roll - 2 * motion(top, 8, 90).roll) < 1e-9);
+  assert.deepEqual(motion(0, 5, 0), { roll: 0, heave: 0 });
+  assert.deepEqual(motion(1, NaN, 0), { roll: 0, heave: 0 });
+  // Vollständig und plausibel: gegenan stampft es mehr als vor dem Wind, höhere Wellen schaukeln mehr
+  assert.equal(table.roll.length, table.hs.length * table.tp.length * table.from.length);
+  assert.ok([...table.roll, ...table.heave].every((v) => Number.isFinite(v) && v >= 0));
+  assert.ok(motion(1, 4, 0).heave > motion(1, 4, 180).heave);
+  assert.ok(motion(2, 6, 90).roll > motion(1, 6, 90).roll);
+});
+
+test("Wellen vom Bug aus", () => {
+  assert.equal(from({ waveFrom: 270, heading: 270 }), 0);
+  assert.equal(from({ waveFrom: 350, heading: 10 }), 20);
+  assert.equal(from({ waveFrom: 90, heading: 270 }), 180);
+  assert.equal(from({ waveFrom: 0, heading: 270 }), 90);
+});
+
+test("Skala: das Härteste zählt, mit Grund und Zeit", () => {
+  const easy = rate(null, {}, {});
+  assert.deepEqual([easy.level, easy.spent], [0, [2 * H, 0, 0, 0, 0]]);
+  const r = rate(null, {}, { heel: STEPS.heel[1] + 1, turn: true, heading: 90 }, { aws: STEPS.wind[0] + 1, turn: true, heading: 180 });
+  assert.deepEqual(r.legs.map((l) => l.level), [0, 2, 1]);
+  assert.equal(r.level, 2);
+  assert.equal(r.time, summer + H);
+  assert.match(r.why, /^Lage 17°$/);
+  // Genau auf der Grenze gilt noch die leichtere Stufe
+  assert.equal(rate(null, { heel: STEPS.heel[0] }).level, 0);
+  // Im Kanal ist es ruhig, was der Wind auch macht
+  assert.equal(rate(null, { flags: 64, aws: 40, heel: 40, depth: null }).level, 0);
+});
+
+test("Kurze Spitzen prägen die Route nicht, No-Go immer", () => {
+  const p = (hard) => {
+    const r = ride({}, hard, { heel: 12 }, {}, {});
+    r.samples[2].time = r.samples[1].time + 120;
+    return assess(r, legs(r), settings, null);
+  };
+  const r = p({ heel: 30, turn: true, heading: 90 });
+  assert.deepEqual([r.level, r.why, r.peak.level, r.peak.time], [1, "Lage 12°", 3, summer + H]);
+  assert.ok(r.legs.some((l) => l.level === 3), "der Abschnitt selbst bleibt ruppig");
+  assert.deepEqual([p({ wind: 30 }).level, p({ wind: 30 }).peak], [NO_GO, null]);
+  assert.equal(p({}).peak, null);
+});
+
+test("No-Go nur an den eigenen Grenzen und bei zu wenig Wasser", () => {
+  for (const [bad, why] of [[{ wind: 28 }, /Wind 28 kn, eure Grenze ist 27/], [{ hs: 2.6 }, /Wellen 2,6 m/], [{ over: true }, /zu viel Lage/], [{ flags: 1 }, /Land/], [{ depth: 1.5 }, /zu flach/], [{ depth: 1 }, /zu flach/]]) {
+    const r = rate(null, {}, bad);
+    assert.equal(r.level, NO_GO);
+    assert.match(r.why, why);
+  }
+  const p = ride({}, { depth: 1 });
+  const j = judge(trip({ ...p, maxWind: 8, maxGust: 10, maxHs: 0, notes: [] }), summer);
+  assert.equal(j.level, "over");
+  assert.match(j.reasons[0], /zu flach für euren Tiefgang/);
+});
+
+test("Tiefenbereich ab 2 m: nachsehen statt No-Go", () => {
+  const low = { made: summer, texts: {}, gauges: [{ id: "a", name: "Probe", area: "", lat: 54, lon: 10, url: "", start: summer, step: 1800, cm: [-40, -40, -40, -40] }] };
+  const p = { ...ride({ depth: 2 }), maxWind: 8, maxGust: 10, maxHs: 0, notes: [] };
+  assert.equal(assess(p, [], settings, low).level, 0);
+  const t = trip(p);
+  const j = judge({ ...t, forecast: { ...t.forecast, levels: low } }, summer);
+  assert.equal(j.level, "look");
+  assert.match(j.reasons[0], /Tiefe nachsehen: um \d\d:\d\d vielleicht nur 1,6 m, Tiefgang 1,5 m/);
+});
+
+test("Flachste Stelle aus Karte und Pegel zur richtigen Zeit", () => {
+  const gauge = (over) => ({ id: "a", name: "Probe", area: "", lat: 54, lon: 10, url: "", start: summer, step: 1800, cm: [100, 50, 0, -50, -100], ...over });
+  const levels = (g) => ({ made: summer, texts: {}, gauges: [g] });
+  // Die Karte ist überall gleich, das Wasser fällt: am Ende ist es am flachsten
+  const r = rate(levels(gauge()), { depth: 5 }, { depth: 5 }, { depth: 5 });
+  assert.deepEqual([r.water.depth, r.water.level, r.water.time], [4, -1, summer + 2 * H]);
+  assert.ok(Math.abs(r.water.keel - (4 - DRAFT)) < 1e-9);
+  assert.equal(metres(r.water), "4,0 m");
+  assert.match(deepest(r.water), /2,5 m unter dem Kiel/);
+  // 20 sm weg: ohne Tide gilt der Pegel noch, mit Tide nicht
+  const far = { pos: { lat: 54 + 20 / 60, lon: 10 }, depth: 5 };
+  assert.equal(rate(levels(gauge()), far).water.level, 1);
+  assert.equal(rate(levels(gauge({ tides: [[summer - H, "HW", 100, 1]] })), far).water.level, null);
+  assert.equal(rate(null, { depth: null }).water, null);
 });

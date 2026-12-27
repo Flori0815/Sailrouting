@@ -4,6 +4,7 @@ import { WAIT } from "./canal.ts";
 import { HARBOURS } from "./harbours.ts";
 import { ago } from "./origins.ts";
 import { at, dayOf, duration, number, onDay, type Leg } from "./plan.ts";
+import { assess, deepest, NO_GO, unsure } from "./rating.ts";
 import type { ForecastIndex, Plan, Pos, Settings } from "./types.ts";
 
 /** Alles über den Törn, der gerade im Planer steht */
@@ -112,6 +113,9 @@ export function blocked(plan: Plan): [number, number][] {
 export type Level = "fine" | "look" | "over";
 export const VERDICTS: Record<Level, string> = { fine: "Innerhalb eurer Grenzen", look: "Genau hinsehen", over: "Über euren Grenzen" };
 
+/** Ohne die Zeile zur Tiefe, wo sie schon bei der Skala steht */
+export const besides = (reasons: string[]) => reasons.filter((r) => !r.startsWith("Tiefe nachsehen"));
+
 /** Misst den Plan an den eigenen Grenzen. Kein Urteil, ob die Fahrt sicher ist */
 export function judge(trip: Trip, now: number, warnings = 0): { level: Level; reasons: string[] } {
   const { plan: p, settings: s } = trip;
@@ -122,6 +126,10 @@ export function judge(trip: Trip, now: number, warnings = 0): { level: Level; re
   if (hits.length) over.push(`Eure Linie führt ${hits.length > 1 ? `an ${hits.length} Stellen` : `um ${at(hits[0][0])}`} über Land, Flach unter ${number(s.depth, 1)} m${trip.zones ? " oder eine Sperrfläche" : ""}. Punkt verschieben!`);
   if (p.maxWind > s.maxWind) over.push(`Wind bis ${number(p.maxWind)} kn, eure Grenze ist ${number(s.maxWind)} kn.`);
   if (p.maxHs > s.maxHs) over.push(`Wellen bis ${number(p.maxHs, 1)} m, eure Grenze ist ${number(s.maxHs, 1)} m.`);
+  const rating = assess(p, [], s, trip.invented ? null : (trip.forecast?.levels ?? null));
+  // Was hier noch fehlt: zu wenig Wasser oder zu viel Lage
+  if (rating.level === NO_GO && !over.length) over.push(`Um ${at(rating.time)}: ${rating.why}.`);
+  if (unsure(rating.water)) look.push(`${deepest(rating.water)}.`);
   if (p.maxGust > s.maxWind && p.maxWind <= s.maxWind) look.push(`Böen bis ${number(p.maxGust)} kn liegen über eurer Windgrenze von ${number(s.maxWind)} kn.`);
   if (warnings) look.push(`Der Seewetterdienst warnt für ${warnings === 1 ? "ein Gebiet" : `${warnings} Gebiete`} auf dem Weg.`);
   const night = nights(p).reduce((a, [x, y]) => a + y - x, 0);
