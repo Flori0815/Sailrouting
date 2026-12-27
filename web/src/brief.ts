@@ -20,6 +20,8 @@ export interface Host {
   ride: (() => void) | null;
   /** Wetterseiten, bleiben beim Neuzeichnen dieselben */
   pages: HTMLElement;
+  /** Wasserstand, zeichnet sich selbst */
+  levels: { box: HTMLElement; draw: () => void };
   download: () => void;
   /** Ins Logbuch, wenn es eins gibt */
   note: ((text: string) => void) | null;
@@ -27,7 +29,7 @@ export interface Host {
 
 /** Was der Plan nicht weiß und jemand nachsehen muss. Je Törn abgehakt */
 const TODO: [string, string, string?][] = [
-  ["tide", "Wasserstand an Start und Ziel", "https://www.bsh.de"],
+  ["tide", "Wasserstand an Start und Ziel, siehe „Wasserstand“"],
   ["notices", "Nachrichten für Seefahrer, Schieß- und Sperrgebiete", "https://www.elwis.de"],
   ["chart", "Seekarte entlang der Route: Betonnung, Verkehrstrennung, Kabel"],
   ["port", "Liegeplatz und Einfahrt am Ziel, Brückenzeiten"],
@@ -223,7 +225,7 @@ export function startBrief(host: Host) {
   }
 
   function sources() {
-    const wanted = ["wind", "waves", "current", "report", "chart", "depths", "polar"];
+    const wanted = ["wind", "waves", "current", "levels", "report", "chart", "depths", "polar"];
     return card(
       "Stand der Daten",
       {},
@@ -234,11 +236,12 @@ export function startBrief(host: Host) {
   function draw() {
     if (!shown) return;
     const t = host.trip();
+    host.levels.draw();
     // Abmessung vor dem Leeren: Der Überblick zeichnet sein Bild in Bildpunkten
     width = Math.floor(box.clientWidth - (box.clientWidth < 600 ? 52 : 64));
     box.classList.toggle("busy", t.busy);
     if (!t.plan) {
-      return box.replaceChildren(make("header", {}, make("h1", { textContent: "Überblick" }), make("p", { textContent: t.busy || !t.forecast ? "Route wird berechnet …" : t.error ? `${t.error}.` : "Hier steht alles für den Törn, sobald Start und Ziel feststehen." }), button("Törn planen", host.edit, { className: "main" })), host.pages);
+      return box.replaceChildren(make("header", {}, make("h1", { textContent: "Überblick" }), make("p", { textContent: t.busy || !t.forecast ? "Route wird berechnet …" : t.error ? `${t.error}.` : "Hier steht alles für den Törn, sobald Start und Ziel feststehen." }), button("Törn planen", host.edit, { className: "main" })), host.levels.box, host.pages);
     }
     const p = t.plan;
     const r = along(t.invented ? {} : (t.forecast?.reports ?? {}), p.samples.map((s) => s.pos));
@@ -246,7 +249,7 @@ export function startBrief(host: Host) {
       ...(t.invented ? [make("p", { className: "banner", textContent: "Erfundenes Wetter, nur zum Üben" })] : []),
       headline(t, p, r.warnings.length),
       figures(p, t),
-      make("div", { className: "cards-grid" }, chart(t, p), report(t, r), host.pages, todo(t), light(p), harbours(t, p), ...(expert() ? [sources()] : []), table(t)),
+      make("div", { className: "cards-grid" }, chart(t, p), report(t, r), host.levels.box, host.pages, todo(t), light(p), harbours(t, p), ...(expert() ? [sources()] : []), table(t)),
       make("p", { className: "hint foot", textContent: `Nicht zur Navigation. Gerechnet aus Vorhersage und Modell der Obrigado, Stand ${onDay(Date.now() / 1000)}.` }),
     );
   }

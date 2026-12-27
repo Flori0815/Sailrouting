@@ -14,6 +14,7 @@ import { ONLINE, Sheet, type ChartSource } from "./map.ts";
 import { adopt, lastPoints, startPlanner } from "./planner.ts";
 import { startBoardSetup, startHomeSetup } from "./setup.ts";
 import { startShare } from "./share.ts";
+import { startLevels } from "./levels.ts";
 import { startPages } from "./weather-pages.ts";
 import { access, api, BoardStore, GithubStore, LocalStore, type Store } from "./sync.ts";
 
@@ -119,6 +120,7 @@ const pages = startPages(board);
 const brief: ReturnType<typeof startBrief> | null = startBrief({
   trip: planner.trip,
   pages: pages.box,
+  levels: startLevels({ trip: planner.trip, here: () => live?.here() ?? null, now: () => Date.now() / 1000 }),
   origins: () => freshness!.list(),
   explain: (id) => freshness!.show(id),
   setTime: planner.setTime,

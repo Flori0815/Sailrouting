@@ -80,7 +80,7 @@ async function desktop() {
   say("Ziel");
   // Überblick: alles auf einer Seite, Haken bleiben
   await page.click("text=Alles auf einen Blick");
-  for (const t of ["Wetter unterwegs", "Seewetterbericht", "Selbst nachsehen", "Licht", "Häfen am Weg", "Stand der Daten", "Schlag für Schlag"]) assert.ok(await page.locator("#brief h2", { hasText: t }).isVisible(), t);
+  for (const t of ["Wetter unterwegs", "Seewetterbericht", "Wasserstand", "Selbst nachsehen", "Licht", "Häfen am Weg", "Stand der Daten", "Schlag für Schlag"]) assert.ok(await page.locator("#brief h2", { hasText: t }).isVisible(), t);
   assert.match(await page.textContent("#brief h1"), /→ Travemünde/);
   await page.locator(".chart").hover();
   assert.match(await page.textContent(".tip"), /Wind \d{3}° \d+ kn/);
@@ -421,6 +421,52 @@ async function phone() {
   await context.close();
 }
 
+/** Wasserstand mit erdachten Pegeln und das feine Stromraster der Elbe, das nur bei Bedarf lädt */
+async function gauges() {
+  const context = await browser.newContext({ locale: "de-DE", timezoneId: "Europe/Berlin", viewport: { width: 1280, height: 800 } });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.route(/freenauticalchart|openstreetmap/, (r) => r.abort());
+  const loaded = [];
+  page.on("request", (r) => /current_elbe/.test(r.url()) && loaded.push(r.url()));
+  const now = Math.floor(Date.now() / 1000);
+  const start = now - 12 * 3600;
+  let fine = false;
+  await page.route("**/forecast/index.json", async (r) => {
+    const index = await (await r.fetch()).json();
+    fine = "current_elbe_1" in index.grids;
+    index.levels = {
+      made: now - 600,
+      texts: { Elbe: "Heute <b>höher</b> als sonst." },
+      gauges: [
+        { id: "cux", name: "Cuxhaven", area: "Elbe", lat: 53.868, lon: 8.717, url: "https://www.bsh.de", start, step: 1800, cm: Array(170).fill(-60), measured: [now - 900, -60] },
+        { id: "helgo", name: "Helgoland", area: "Deutsche Bucht", lat: 54.18, lon: 7.89, url: "https://www.bsh.de", tides: [[now + 3600, "HW", 250, 1]] },
+      ],
+    };
+    await r.fulfill({ json: index });
+  });
+  await page.goto(base);
+  await page.waitForSelector("#result strong", { timeout: 60_000 });
+  assert.deepEqual(loaded, [], "In der Ostsee braucht niemand die Elbe");
+  await page.locator("#points select").nth(0).selectOption({ label: "Helgoland" });
+  await page.locator("#points select").nth(1).selectOption({ label: "Cuxhaven" });
+  await page.locator("[data-go=brief]").click();
+  await page.locator("#levels .low", { hasText: "0,6 m flacher" }).waitFor({ timeout: 60_000 });
+  if (fine) assert.ok(loaded.some((u) => u.includes("current_elbe_1")), "Das feine Raster fehlt");
+  await page.locator("#levels .page", { hasText: "Cuxhaven" }).click();
+  assert.match(await page.locator("dialog[open]").innerText(), /0,6 m flacher als in der Seekarte.*Heute <b>höher<\/b> als sonst/s);
+  assert.equal(await page.locator("dialog[open] svg path.wind").count(), 1);
+  await picture(page, "pegel");
+  await page.click("dialog[open] >> text=Schließen");
+  await page.click("#levels >> text=Alle Pegel");
+  assert.match(await page.locator("dialog[open]").innerText(), /HW \d\d:\d\d: 2,5 m tiefer/);
+  await page.fill("dialog[open] input", "cux");
+  assert.equal(await page.locator("dialog[open] .page").count(), 1);
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
 /** Der Weg über Claude Code: gebauter Planer im Terminal, sein Link öffnet den Vorschlag */
 async function linked() {
   const dist = resolve(import.meta.dirname, "../dist");
@@ -448,7 +494,7 @@ async function linked() {
 }
 
 try {
-  await Promise.all([desktop(), phone(), linked(), shaped(), sketched()]);
+  await Promise.all([desktop(), phone(), linked(), shaped(), sketched(), gauges()]);
   console.log("Seite in Ordnung");
 } finally {
   await browser.close();

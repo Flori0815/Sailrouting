@@ -1,7 +1,9 @@
 //! Vorhersageraster aus `tools/forecast.py`.
+//!
+//! Je Größe (Wind, Wellen, Strom) dürfen beliebig viele Raster übereinanderliegen. Es gilt das feinste,
+//! das am Ort etwas weiß; ein neues Detailmodell braucht hier keinen Eintrag, nur einen Namen `current_…`.
 use crate::geo::{Pos, Vector};
 use serde::Deserialize;
-use std::collections::HashMap;
 
 /// kn je m/s
 const KN: f64 = 3600.0 / 1852.0;
@@ -27,8 +29,14 @@ pub struct Meta {
 
 pub struct Raster {
     pub meta: Meta,
+    /// Nur Zellen, die je einen Wert haben: [Größe][Zeit][Platz]. Die Elbe füllt ihr Rechteck nur zu einem Zehntel
     data: Vec<u8>,
+    /// Zelle → Platz in `data`
+    slot: Vec<u32>,
+    used: usize,
 }
+
+const DRY: u32 = u32::MAX;
 
 impl Raster {
     pub fn new(meta: Meta, mut data: Vec<u8>) -> Result<Self, String> {
@@ -43,7 +51,27 @@ impl Raster {
                 }
             }
         }
-        Ok(Self { meta, data })
+        let mut slot = vec![DRY; n];
+        for (k, part) in data.chunks(n * meta.hours.len()).enumerate() {
+            let none = if meta.scale[k] < 0.0 { 0x80 } else { 0xff };
+            part.iter().enumerate().filter(|(_, b)| **b != none).for_each(|(i, _)| slot[i % n] = 0);
+        }
+        let mut used = 0;
+        for s in slot.iter_mut().filter(|s| **s != DRY) {
+            *s = used as u32;
+            used += 1;
+        }
+        // Vorn zusammenschieben: Die Plätze liegen nie hinter ihrer Zelle
+        let mut to = 0;
+        for i in 0..data.len() {
+            if slot[i % n] != DRY {
+                data[to] = data[i];
+                to += 1;
+            }
+        }
+        data.truncate(to);
+        data.shrink_to_fit();
+        Ok(Self { meta, data, slot, used })
     }
 
     pub fn end(&self) -> f64 {
@@ -52,7 +80,11 @@ impl Raster {
 
     fn value(&self, k: usize, t: usize, cell: usize) -> Option<f64> {
         let m = &self.meta;
-        let b = self.data[(k * m.hours.len() + t) * m.cols * m.rows + cell];
+        let slot = self.slot[cell];
+        if slot == DRY {
+            return None;
+        }
+        let b = self.data[(k * m.hours.len() + t) * self.used + slot as usize];
         let s = m.scale[k];
         match (s < 0.0, b) {
             (true, 0x80) | (false, 0xff) => None,
@@ -72,6 +104,14 @@ impl Raster {
         let (fx, fy) = (x - c as f64, y - r as f64);
         let i = r * m.cols + c;
         Some([(i, (1.0 - fx) * (1.0 - fy)), (i + 1, fx * (1.0 - fy)), (i + m.cols, (1.0 - fx) * fy), (i + m.cols + 1, fx * fy)])
+    }
+
+    /// Abstand zum Rand des Rechtecks in Grad Breite
+    fn inside(&self, p: Pos) -> f64 {
+        let m = &self.meta;
+        let (x, y) = (p.lon - m.west, p.lat - m.south);
+        let (w, h) = (m.dlon * (m.cols - 1) as f64, m.dlat * (m.rows - 1) as f64);
+        (x.min(w - x) * (p.lat * crate::geo::RAD).cos()).min(y.min(h - y))
     }
 
     /// Wasserzelle des Strömungsmodells?
@@ -122,44 +162,70 @@ pub struct Weather {
 
 #[derive(Default)]
 pub struct Forecast {
-    rasters: HashMap<String, Raster>,
+    /// Je Größe das feinste zuerst
+    wind: Vec<(String, Raster)>,
+    waves: Vec<(String, Raster)>,
+    current: Vec<(String, Raster)>,
 }
 
 impl Forecast {
     pub fn add(&mut self, name: &str, r: Raster) {
-        self.rasters.insert(name.into(), r);
+        let list = match name.split('_').next() {
+            Some("wind") => &mut self.wind,
+            Some("waves") => &mut self.waves,
+            _ => &mut self.current,
+        };
+        list.retain(|(n, _)| n != name);
+        list.push((name.into(), r));
+        // Bei gleichen Maschen das kürzere: Feinere Modelle rechnen weniger weit voraus
+        let key = |r: &Raster| ((r.meta.dlat * 1e5).round(), r.end() - r.meta.start);
+        list.sort_by(|(n, a), (o, b)| key(a).partial_cmp(&key(b)).unwrap_or(std::cmp::Ordering::Equal).then_with(|| n.cmp(o)));
     }
-
-    fn all<'a>(&'a self, names: &'static [&'static str]) -> impl Iterator<Item = &'a Raster> {
-        names.iter().filter_map(|n| self.rasters.get(*n))
-    }
-
-    const CURRENT: &'static [&'static str] = &["current_db", "current_wb", "current_far"];
 
     /// Liegt hier Wasser? `None`: kein Strömungsmodell
     pub fn wet(&self, p: Pos) -> Option<bool> {
-        self.all(Self::CURRENT).find_map(|r| r.wet(p))
+        self.current.iter().find_map(|(_, r)| r.wet(p))
     }
 
     /// Letzte Zeit mit Windvorhersage
     pub fn end(&self) -> f64 {
-        self.all(&["wind_near", "wind_far"]).map(Raster::end).fold(0.0, f64::max)
+        self.wind.iter().map(|(_, r)| r.end()).fold(0.0, f64::max)
     }
 
+    /// Das feinste Modell, an seinem Rand über eine Masche des gröberen in dieses überblendet. Sonst fände
+    /// die Suche an der Naht Strom, den es nicht gibt.
+    /// Auch nach seinem Ende geht das feine vor: Auf der Elbe lag es mit der Tide von vor 24,8 h um 0,2 bis
+    /// 0,3 kn daneben, das grobe mit eigener Vorhersage um 0,6 bis 0,9 kn (27./28.12.2026)
     fn current(&self, p: Pos, time: f64) -> Option<(Vector, bool)> {
-        self.all(Self::CURRENT).find_map(|r| {
+        let mut found: Option<(Vector, bool)> = None;
+        // Anteil, der für die gröberen bleibt, und wie weit das vorige vom Rand weg ist
+        let (mut rest, mut edge) = (1.0, 0.0);
+        for (_, r) in &self.current {
             let past = ((time - r.end()) / TIDES).ceil().max(0.0);
-            let v = r.sample(p, time - past * TIDES, |v: [f64; 2]| [v[1] * KN, v[0] * KN])?;
-            Some((v, past > 0.0))
-        })
+            let Some(v) = r.sample(p, time - past * TIDES, |v: [f64; 2]| [v[1] * KN, v[0] * KN]) else { continue };
+            match &mut found {
+                None => found = Some((v, past > 0.0)),
+                Some((sum, _)) => {
+                    rest *= 1.0 - (edge / r.meta.dlat).clamp(0.0, 1.0);
+                    // Bisherige Summe behält 1 - rest
+                    *sum = [sum[0] + rest * (v[0] - sum[0]), sum[1] + rest * (v[1] - sum[1])];
+                }
+            }
+            edge = r.inside(p);
+            // Weiter innen als die gröbste Masche mischt nichts mehr
+            if rest <= 0.0 || self.current.last().is_some_and(|(_, l)| edge >= l.meta.dlat) {
+                break;
+            }
+        }
+        found
     }
 
     /// `None`: kein Wind für Ort oder Zeit
     pub fn at(&self, p: Pos, time: f64) -> Option<Weather> {
-        let [n, e, gust] = self.all(&["wind_near", "wind_far"]).find_map(|r| r.sample(p, time, |v: [f64; 3]| [v[1] * KN, v[0] * KN, v[2] * KN]))?;
+        let [n, e, gust] = self.wind.iter().find_map(|(_, r)| r.sample(p, time, |v: [f64; 3]| [v[1] * KN, v[0] * KN, v[2] * KN]))?;
         let (current, tide_repeated) = self.current(p, time).unwrap_or_default();
         // Richtung als Einheitsvektor mitteln
-        let waves = self.all(&["waves_near", "waves_far"]).find_map(|r| {
+        let waves = self.waves.iter().find_map(|(_, r)| {
             r.sample(p, time, |v: [f64; 3]| {
                 let (s, c) = (v[2] * crate::geo::RAD).sin_cos();
                 [v[0], v[1] * PEAK, c, s]

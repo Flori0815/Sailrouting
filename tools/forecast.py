@@ -8,12 +8,16 @@ Der Browser kommt an die Server nicht heran (kein CORS), darum läuft das alle p
 GitHub-Aktion. Quellen:
     Wind, Böen   DWD ICON-D2 (2 km, 48 h) und ICON-EU (7 km, 120 h), seit 12/2026 nur auf dem Dreiecksgitter
     Wellen       DWD CWAM (900 m, 78 h), außerhalb EWAM (5 km, 78 h), danach GWAM (25 km)
-    Strom        BSH, Oberflächenströmung für Segler (900 m und 5 km, 3 Tage)
+    Strom        BSH, Oberflächenströmung für Segler (900 m und 5 km, 3 Tage; Elbe 90 m, 2 Tage)
+    Wasserstand  BSH, Messung und Vorhersage an den Pegeln der deutschen Küste
     Texte        DWD Seewetterdienst: Seewetterbericht, Küstenbericht, Warnungen, Mittelfrist
 Lizenzen: DWD und BSH CC BY 4.0.
 
 Jedes Raster: gzip, ein Byte je Wert, Reihenfolge [Größe][Zeit][Zeile von Süd][Spalte von West].
 Der Strom ist zeitlich als Differenz zum Schritt davor abgelegt (packt besser). index.json beschreibt sie.
+
+Übereinander: Der Router nimmt je Ort das feinste Raster. Ein weiteres Modell braucht nur einen Namen
+`current_…` und, wenn es klein und fein ist, `detail`: Dann lädt es nur, wer dort fährt.
 """
 import bz2
 import gzip
@@ -35,6 +39,8 @@ MARINE = "https://opendata.dwd.de/weather/maritime/forecast/german"
 WAVE = "https://opendata.dwd.de/weather/maritime/wave_models"
 # Der Freigabelink ist der einzige HTTPS-Weg; steht auf der BSH-Seite „Oberflächenströmung für Segler“
 BSH = "https://filebox.bsh.de/index.php/s/Z8k9NMB3dKVpOXA/download?path=%2Fgrib2%2Ffixname&files="
+ELBE = "https://filebox.bsh.de/index.php/s/Z8k9NMB3dKVpOXA/download?path=%2Fgrib2%2FElbe&files="
+LEVELS = "https://gdi.bsh.de/ldproxy/rest/services/WaterLevelForecast/collections/waterlevelforecastdata/items?lang=de&f=json&limit=1000"
 BOX = (3.0, 52.5, 15.5, 57.5)  # West, Süd, Ost, Nord
 UTC = timezone.utc
 
@@ -104,7 +110,7 @@ class Grid:
         return out
 
 
-def save(folder, name, grid, start, hours, values, scale, delta=False):
+def save(folder, name, grid, start, hours, values, scale, delta=False, **more):
     """values: [Größe][Zeit][Zeile][Spalte]; 255 bzw. -128 = kein Wert"""
     signed = [s < 0 for s in scale]
     out = np.empty(values.shape, np.uint8)
@@ -118,7 +124,7 @@ def save(folder, name, grid, start, hours, values, scale, delta=False):
     (folder / f"{name}.bin.gz").write_bytes(gzip.compress(out.tobytes(), 9, mtime=0))
     entry = {
         "west": grid.west, "south": grid.south, "dlon": grid.dlon, "dlat": grid.dlat, "cols": grid.cols, "rows": grid.rows,
-        "start": int(start.timestamp()), "hours": [float(h) for h in hours], "scale": scale, "delta": delta,
+        "start": int(start.timestamp()), "hours": [float(h) for h in hours], "scale": scale, "delta": delta, **more,
     }
     size = (folder / f"{name}.bin.gz").stat().st_size
     print(f"{name}: {start:%d.%m. %H} UTC, {len(hours)} Schritte bis +{hours[-1]} h, {size / 1e6:.1f} MB", flush=True)
@@ -176,12 +182,28 @@ def waves(pool, model, hours, grid):
     return datetime.strptime(run, "%Y%m%d%H").replace(tzinfo=UTC), values.reshape(3, len(hours), grid.rows, grid.cols)
 
 
-def currents(pool, areas, crop=False):
+def sailors(pool, areas):
+    """Nord- und Ostsee: drei Tage je Gebiet"""
+    days = ("today", "today_plusone", "today_plustwo")
+    return pool.map(lambda j: (j[0], get(f"{BSH}Current_{j[0]}_{j[1]}.grb2")), [(a, d) for a in areas for d in days])
+
+
+def elbe(area):
+    """Zwei Tage des neuesten Laufs. Der von 12 Uhr zählt seine Tage ab 1"""
+    now = datetime.now(UTC)
+    runs = [(now - timedelta(days=d)).replace(hour=h) for d in range(3) for h in (12, 0)]
+    for run in (r for r in runs if r <= now):
+        try:
+            return [(area, bz2.decompress(get(f"{ELBE}Current_{area}_{run:%Y%m%d%H}_{day + run.hour // 12:02}.grb2.bz2"))) for day in (0, 1)]
+        except OSError as e:
+            last = e
+    raise last
+
+
+def currents(files, crop=False):
     """Strom zur vollen Stunde aus benachbarten Fenstern desselben BSH-Gitters"""
     parts, times = {}, set()
-    days = ("today", "today_plusone", "today_plustwo")
-    files = pool.map(lambda j: (j, get(f"{BSH}Current_{j[0]}_{j[1]}.grb2")), [(a, d) for a in areas for d in days])
-    for (area, _), data in files:
+    for area, data in files:
         for h, v in messages(data):
             stamp = f"{ec.codes_get(h, 'validityDate')}{ec.codes_get(h, 'validityTime'):04}"
             if not stamp.endswith("00"):
@@ -238,8 +260,61 @@ def sea(folder, name):
 def stream(folder, name):
     areas = {"current_db": ["db"], "current_wb": ["wb"], "current_far": ["no", "ba"]}[name]
     with ThreadPoolExecutor(3) as pool:
-        grid, start, hours, v = currents(pool, areas, crop=len(areas) > 1)
+        grid, start, hours, v = currents(sailors(pool, areas), crop=len(areas) > 1)
     return save(folder, name, grid, start, hours, v, [-0.025, -0.025], delta=True)
+
+
+# Fenster, dazu die Strecke in Worten
+RIVER = {"current_elbe_1": ("AusAlt", "Elbmündung"), "current_elbe_2": ("CuxBru", "Cuxhaven bis Brunsbüttel"), "current_elbe_3": ("BruPag", "Brunsbüttel bis Pagensand"), "current_elbe_4": ("PagHam", "Pagensand bis Hamburg")}
+
+
+def river(folder, name):
+    area, words = RIVER[name]
+    grid, start, hours, v = currents(elbe(area))
+    return save(folder, name, grid, start, hours, v, [-0.025, -0.025], delta=True, detail=words)
+
+
+STEP = 1800  # s zwischen zwei Wasserständen
+
+
+def levels():
+    """Je Pegel Wasserstand in cm über Kartennull: gemessen, danach die Kurve der Vorhersage. Wo es keine
+    Kurve gibt, bleiben Hoch- und Niedrigwasser. `texts` ist der Wortlaut je Gebiet"""
+    when = lambda s: int(datetime.fromisoformat(s).timestamp())
+    gauges, texts = [], {}
+    for f in json.loads(get(LEVELS))["features"]:
+        p = f["properties"]
+        datum = p["chartdatum_relative_to_gaugezero"]
+        cm = lambda v: round(float(v) - datum)
+        rows = [(when(r["timestamp"]), r.get("measurement"), r.get("automated_curve_forecast")) for r in p.get("curve") or []]
+        rows = [(t, m if m is not None else c, m is not None) for t, m, c in rows if m is not None or c is not None]
+        g = {"id": f["id"], "name": p["gauge_label"], "area": p["area"], "lat": round(p["latitude"], 4), "lon": round(p["longitude"], 4), "url": p["bsh_url_waterlevel"]}
+        if len(rows) > 1:
+            t, v = [r[0] for r in rows], [cm(r[1]) for r in rows]
+            seen = [r[0] for r in rows if r[2]]
+            first = -(-t[0] // STEP) * STEP
+            at = np.arange(first, t[-1] + 1, STEP)
+            g |= {"start": first, "step": STEP, "cm": np.rint(np.interp(at, t, v)).astype(int).tolist()}
+            # Wo die Reihe Löcher hat, wird nichts erfunden
+            gap = np.array(t)[np.minimum(np.searchsorted(t, at), len(t) - 1)] - np.array(t)[np.maximum(np.searchsorted(t, at, "right") - 1, 0)]
+            g["cm"] = [None if hole > 2 * 3600 else c for c, hole in zip(g["cm"], gap)]
+            if seen:
+                g["measured"] = [seen[-1], v[t.index(seen[-1])]]
+        tides = []
+        for e in p.get("high_water_low_water") or []:
+            value = next((e[k] for k in ("forecast_value", "mos_forecast_r0_value", "tidal_prediction_value") if e.get(k) not in (None, "")), None)
+            if value is not None:
+                # 1: Vorhersage mit Windstau, 0: nur die Tide
+                tides.append([when(e["event_timestamp"]), e["event"], cm(value), int(e.get("forecast_value") is not None or e.get("mos_forecast_r0_value") is not None)])
+        if tides:
+            g["tides"] = tides
+        if "cm" in g or tides:
+            gauges.append(g)
+            texts[p["area"]] = re.sub(r"\s+", " ", re.sub(r"<[^>]*>", "", p["forecast_text"]["de"])).strip()
+    if len(gauges) < 20:
+        raise ValueError(f"nur {len(gauges)} Pegel")
+    print(f"Wasserstand: {len(gauges)} Pegel", flush=True)
+    return {"made": int(time.time()), "texts": texts, "gauges": gauges}
 
 
 # Amtliche Texte des Seewetterdienstes. Der Name steht in der Meldung selbst; „LATEST“ zeigt auf die neueste
@@ -264,7 +339,7 @@ def reports(now):
     return out
 
 
-PARTS = {"wind_near": wind, "wind_far": wind, "waves_near": sea, "waves_far": sea, "current_db": stream, "current_wb": stream, "current_far": stream}
+PARTS = {"wind_near": wind, "wind_far": wind, "waves_near": sea, "waves_far": sea, "current_db": stream, "current_wb": stream, "current_far": stream, **dict.fromkeys(RIVER, river)}
 
 
 def main():
@@ -282,6 +357,11 @@ def main():
         sys.exit("Kein Wind, alte Vorhersage bleibt stehen")
     now = datetime.now(UTC)
     whole = {"made": int(now.timestamp()), "failed": failed, "grids": index, "reports": reports(now)}
+    try:
+        whole["levels"] = levels()
+    except (OSError, KeyError, ValueError) as e:
+        failed.append("levels")
+        print(f"::warning::Wasserstand fehlt: {e}", flush=True)
     (folder / "index.json").write_text(json.dumps(whole, ensure_ascii=False) + "\n")
 
 

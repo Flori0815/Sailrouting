@@ -10,6 +10,8 @@ import { digest, origins } from "../src/origins.ts";
 import { along, areas, passages } from "../src/report.ts";
 import { blocked, judge, nights, refuges, sun } from "../src/trip.ts";
 import { back, identity, latest, matches, monthOf, newest, outline } from "../src/routes.ts";
+import { needed } from "../src/detail.ts";
+import { height, nearest, stops, words } from "../src/levels.ts";
 import { belongs, coordinate, fromPlan, heading, History, hit, insert, kept, passing } from "../src/course.ts";
 
 const sample = (over) => ({ pos: { lat: 54, lon: 10 }, time: 0, turn: true, sail: "voll", wind: 10, gust: 14, twa: 45, heading: 90, sog: 6, hs: 0.5, ...over });
@@ -338,4 +340,35 @@ test("Rückweg: gezeichnet dieselbe Linie, beim Wetterweg nur die eigenen Punkte
   assert.deepEqual([drawn.points, drawn.course.points], [[d, a], [d, b, a]]);
   assert.deepEqual(back({ points: [a, d], course: { points: [a, b, { ...c, mine: true }, d], base: null } }), { points: [d, c, a], course: null });
   assert.ok(Math.abs(heading(a, d)) < 1e-9 && Math.abs(heading({ lat: 54, lon: 11 }, a) - 270) < 1e-9);
+});
+
+test("Feine Raster nur, wo jemand fährt", () => {
+  const box = { west: 8.3, south: 53.85, dlon: 0.0014, dlat: 0.00083, cols: 320, rows: 228 };
+  const grids = { current_db: { ...box, west: 6, south: 53, cols: 3000, rows: 4000 }, current_elbe_1: { ...box, detail: "Elbmündung" } };
+  assert.deepEqual(needed(grids, [54.17, 7.9, 53.88, 8.71]), ["current_elbe_1"]);
+  assert.deepEqual(needed(grids, [54.4, 10.2, 54.1, 12.1]), []);
+  // Übersicht: ein einzelner Pfeil in der Mündung lädt noch nichts
+  assert.deepEqual(needed(grids, [54.5, 7, 53.9, 8.5, 54, 11], 2), []);
+  assert.deepEqual(needed(grids, [53.9, 8.4, 53.9, 8.5, 53.95, 8.5], 2), ["current_elbe_1"]);
+});
+
+test("Wasserstand", () => {
+  const H = 3600;
+  const curve = { id: "kiel", name: "Kiel", area: "Kieler Bucht", lat: 54.37, lon: 10.16, start: 0, step: 1800, cm: [-40, -30, null, 0, 10], measured: [1800, -30] };
+  assert.equal(height(curve, 900).cm, -35);
+  assert.equal(height(curve, 900).from, "gemessen");
+  assert.equal(height(curve, 6300).from, "Vorhersage");
+  // Löcher und die Zeit danach bleiben leer
+  assert.equal(height(curve, 2700), null);
+  assert.equal(height(curve, 3 * H), null);
+  const tide = { id: "cranz", name: "Cranz", area: "Elbe", lat: 53.54, lon: 9.79, tides: [[0, "NW", 40, 1], [6 * H, "HW", 440, 1], [12 * H, "NW", 40, 0], [24 * H, "NW", 50, 0]] };
+  assert.ok(Math.abs(height(tide, 3 * H).cm - 240) < 1e-9 && height(tide, 3 * H).trend > 90);
+  assert.equal(height(tide, 9 * H).from, "nur Tide");
+  // Ein Hochwasser fehlt: keine erfundene Welle
+  assert.equal(height(tide, 18 * H), null);
+  assert.deepEqual([words(-55), words(120), words(3)], ["0,6 m flacher", "1,2 m tiefer", "wie in der Karte"]);
+  const l = { made: 0, texts: {}, gauges: [tide, curve] };
+  assert.equal(nearest(l, { lat: 54.4, lon: 10.2 }).gauge.id, "kiel");
+  const [a, b] = stops(l, { names: ["Kiel", "Bornholm"], points: [{ lat: 54.4, lon: 10.2 }, { lat: 55.1, lon: 14.7 }], plan: { departure: 900, arrival: 6000, samples: [] } });
+  assert.deepEqual([a.gauge.id, a.height.cm, b.gauge, b.height], ["kiel", -35, null, null]);
 });

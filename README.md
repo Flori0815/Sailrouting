@@ -11,12 +11,17 @@ Wetterrouting nur für die Obrigado (Dehler 37 CR). Sucht die schnellste Route a
 |---|---|---|
 | Wind, Böen | DWD ICON-D2 (2 km), danach ICON-EU (7 km) | 48 h, 5 Tage |
 | Wellen | DWD CWAM (900 m), außerhalb EWAM (5 km), danach GWAM (25 km) | 78 h, 5 Tage |
-| Strom | BSH, Oberflächenströmung (900 m, außerhalb 5 km) | 3 Tage, danach die Tide von zwei Tagen davor |
+| Strom | BSH, Oberflächenströmung: Elbe bis Hamburg 90 m, Küste, Belte und westliche Ostsee 900 m, sonst 5 km | 3 Tage (Elbe 2), danach die Tide von einem Tag davor |
+| Wasserstand | BSH, Messung und Vorhersage an rund 135 Pegeln | rund 3 Tage |
 | Seewetterbericht, Warnungen | DWD Seewetterdienst, im Wortlaut | 1 bis 5 Tage |
 | Karte, Tiefen, Sperrgebiete | freenauticalchart.net aus Daten des BSH | deutsche Gewässer |
 | Fahrt je Segel | [SailSim](https://github.com/Flori0815/SailSim) | 3 bis 35 kn, Wellen bis 4 m |
 
-`tools/forecast.py` holt die GRIB-Dateien und macht daraus rund 8 MB kleine Raster. Das läuft alle 3 Stunden als GitHub-Aktion (`pages.yml`), denn DWD und BSH lassen den Browser nicht direkt an ihre Dateien. Im Repo landet davon nichts.
+`tools/forecast.py` holt die GRIB-Dateien und macht daraus rund 13 MB kleine Raster (davon 5 MB Elbe, die nur lädt, wer dort fährt). Das läuft alle 3 Stunden als GitHub-Aktion (`pages.yml`), denn DWD und BSH lassen den Browser nicht direkt an ihre Dateien. Im Repo landet davon nichts.
+
+**Modelle übereinander:** Der Router nimmt an jedem Ort das feinste Stromraster, das dort Wasser kennt, und blendet an dessen Rand ins nächstgröbere über. Die Reihenfolge ergibt sich aus der Maschenweite. Ein weiteres Detailmodell braucht nur einen Eintrag in `tools/forecast.py` (Name `current_…`). Auf der Elbe weicht das grobe Modell im Mittel um 0,6 bis 0,9 kn vom feinen ab, und oberhalb von Pagensand kennt es fast kein Wasser (27.12.2026). Darum gilt das feine auch noch nach seinem Ende, mit der Tide von 24,8 h davor: Das lag nur 0,2 bis 0,3 kn daneben.
+
+**Wasserstand** steht im Überblick, bezogen auf Kartennull. Die Suche rechnet nicht damit: Sie nimmt die Tiefen der Karte.
 
 `tools/chart.py` rechnet die Tiefenkarte (`data/chart.bin.gz`, Zellen von rund 90 m). Nur bei neuen Karten von Hand starten.
 

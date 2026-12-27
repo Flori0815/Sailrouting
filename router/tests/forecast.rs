@@ -46,3 +46,63 @@ fn current_between_cells_and_hours() {
     assert!(late.tide_repeated && (late.current[1] - 1.5 * kn).abs() < 1e-6);
     assert!(f.at(Pos { lat: 54.05, lon: 8.05 }, 201.0 * 3600.0).is_none());
 }
+
+/// Überall derselbe Strom nach Ost, in Stufen von 0,1 m/s
+fn flow(west: f64, south: f64, step: f64, n: usize, hours: f64, east: u8) -> Raster {
+    let m = Meta { west, south, dlon: step, dlat: step, cols: n, rows: n, start: 0.0, hours: vec![0.0, hours], scale: vec![-0.1, -0.1], delta: false };
+    Raster::new(m, [vec![east; 2 * n * n], vec![0; 2 * n * n]].concat()).unwrap()
+}
+
+#[test]
+fn finest_model_wins_and_blends_at_its_edge() {
+    let kn = 3600.0 / 1852.0;
+    // Grob 0,1°, 1 m/s; darin fein 0,01° von 54,3 bis 54,7, 2 m/s. Die Reihenfolge beim Laden ist egal
+    for detail_first in [true, false] {
+        let mut f = Forecast::default();
+        f.add("wind_near", Raster::new(meta(11, 11, vec![0.0, 200.0], vec![-1.0, -1.0, 1.0], false), vec![5; 726]).unwrap());
+        let (coarse, fine) = (|| flow(8.0, 54.0, 0.1, 11, 72.0, 10), || flow(8.3, 54.3, 0.01, 41, 48.0, 20));
+        if detail_first {
+            f.add("current_neu", fine());
+            f.add("current_db", coarse());
+        } else {
+            f.add("current_db", coarse());
+            f.add("current_neu", fine());
+        }
+        let east = |lat: f64, lon: f64, h: f64| f.at(Pos { lat, lon }, h * 3600.0).unwrap().current[1] / kn;
+        assert!((east(54.5, 8.5, 1.0) - 2.0).abs() < 1e-9);
+        assert!((east(54.1, 8.5, 1.0) - 1.0).abs() < 1e-9);
+        // An der Naht kein Sprung, dazwischen gleichmäßig
+        assert!((east(54.3001, 8.5, 1.0) - 1.0).abs() < 0.01);
+        assert!((east(54.35, 8.5, 1.0) - 1.5).abs() < 1e-6);
+        // Nach dem Ende des feinen gilt seine Tide weiter, nicht das grobe
+        assert!((east(54.5, 8.5, 60.0) - 2.0).abs() < 1e-9);
+        assert!(f.at(Pos { lat: 54.5, lon: 8.5 }, 60.0 * 3600.0).unwrap().tide_repeated);
+    }
+}
+
+#[test]
+fn land_in_the_fine_model_stays_land() {
+    let mut data = vec![20u8; 4 * 9];
+    for t in 0..4 {
+        data[t * 9 + 4] = 0x80;
+    }
+    let m = Meta { west: 8.45, south: 54.45, dlon: 0.01, dlat: 0.01, cols: 3, rows: 3, start: 0.0, hours: vec![0.0, 48.0], scale: vec![-0.1, -0.1], delta: false };
+    let mut f = Forecast::default();
+    f.add("current_db", flow(8.0, 54.0, 0.1, 11, 72.0, 10));
+    f.add("current_fein", Raster::new(m, data).unwrap());
+    assert_eq!(f.wet(Pos { lat: 54.46, lon: 8.46 }), Some(false));
+    assert_eq!(f.wet(Pos { lat: 54.45, lon: 8.45 }), Some(true));
+    assert_eq!(f.wet(Pos { lat: 54.2, lon: 8.2 }), Some(true));
+}
+
+/// Wellen: beide Raster haben dieselben Maschen, das nahe reicht nur kürzer
+#[test]
+fn shorter_model_first_when_equal() {
+    let mut f = Forecast::default();
+    let sea = |hours: f64, h: u8| Raster::new(meta(2, 2, vec![0.0, hours], vec![0.1, 0.1, 1.5], false), [vec![h; 8], vec![40; 16]].concat()).unwrap();
+    f.add("waves_far", sea(120.0, 30));
+    f.add("waves_near", sea(78.0, 10));
+    f.add("wind_far", Raster::new(meta(2, 2, vec![0.0, 200.0], vec![-1.0, -1.0, 1.0], false), vec![5; 24]).unwrap());
+    let hs = |h: f64| f.at(Pos { lat: 54.05, lon: 8.05 }, h * 3600.0).unwrap().hs;
+    assert!((hs(10.0) - 1.0).abs() < 1e-9 && (hs(100.0) - 3.0).abs() < 1e-9);
+}

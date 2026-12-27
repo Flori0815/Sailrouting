@@ -93,12 +93,36 @@ export interface Grid {
   hours: number[];
   scale: number[];
   delta: boolean;
+  /** Feines Raster für ein kleines Gebiet, hier dessen Name. Lädt nur bei Bedarf */
+  detail?: string;
+}
+/** Pegel. Höhen in cm über Kartennull, Zeiten in s seit 1970 */
+export interface Gauge extends Pos {
+  id: string;
+  name: string;
+  area: string;
+  url: string;
+  /** Kurve in gleichen Abständen, erst gemessen, dann vorhergesagt */
+  start?: number;
+  step?: number;
+  cm?: (number | null)[];
+  /** Letzte Messung: Zeit, Höhe */
+  measured?: [number, number];
+  /** Zeit, HW oder NW, Höhe, 1 mit Windstau oder 0 nur Tide */
+  tides?: [number, "HW" | "NW", number, 0 | 1][];
+}
+export interface Levels {
+  made: number;
+  /** Wortlaut der Vorhersage je Gebiet */
+  texts: Record<string, string>;
+  gauges: Gauge[];
 }
 /** Texte des Seewetterdienstes; `issued` in s seit 1970 */
 export type Reports = Partial<Record<"warning" | "coast" | "sea" | "medium", { issued: number; text: string }>>;
 export interface ForecastIndex {
   made: number;
   reports?: Reports;
+  levels?: Levels;
   failed: string[];
   grids: Record<string, Grid>;
 }
