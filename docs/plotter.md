@@ -50,6 +50,12 @@ Zwischen „Wetterweg“ und „Selbst zeichnen“ lässt sich wechseln, ohne ei
 
 **Eigene Orte:** Auf der Karte lange drücken (Maus: rechte Taste): „Hier entlang“, „Hier starten“, „Hierhin“ oder „Ort merken“. Gemerkte Orte stehen auf der Karte und in „Von“ und „Nach“. Die Liste zum Umbenennen und Löschen liegt unter „Meine Routen“.
 
+**Wetterseiten:** im „Überblick“. Ein Tipp zeigt die Seite. An Bord ruft der Pi sie dabei auf und hebt sie als Bild auf; danach ist sie auf jedem Gerät im Bordnetz auch ohne Internet da, mit ihrem Alter. „Alle für unterwegs holen“ macht das vor dem Ablegen in einem Zug. Es gibt je Seite nur das neueste Bild, und von allein ruft der Pi nichts ab.
+
+- **Windy und Windfinder** gibt es nur live. Windy untersagt den Abruf durch Programme, erlaubt aber Bildschirmfotos; bei Windfinder ist das nicht geklärt. Am Handy ein Foto machen und mit „Bildschirmfoto ablegen“ für alle aufheben.
+- **Eigene Seiten:** Name und Adresse (`https://`) eintragen, höchstens 30. Seiten hinter einer Anmeldung gehen nicht. Ob ein Anbieter den Abruf erlaubt, steht in seinen Nutzungsbedingungen.
+- Auf der Homepage öffnen sich die Seiten im Browser, aufgehoben wird dort nichts.
+
 **Aufs Handy:** Der Knopf oben rechts zeigt QR-Codes für die Crew: einen zum Router auf der Homepage, an Bord dazu einen zum Plotter im WLAN des Boots.
 
 Oben rechts steht immer, wie alt Wetter, GPS und Karte sind. Antippen zeigt zu jeder Angabe Urheber, Weg, Alter und Grenzen. In „Fahrt“ geht das auch mit einem Tipp auf den Wert.
@@ -106,6 +112,7 @@ Abgeglichen werden Einträge, gespeicherte Routen, eigene Orte und die Tracks de
 | Vorhersage | alle 20 min von der Homepage | letzter Stand, zu Beginn der aus dem Paket |
 | Logbuch | laufend | wartet auf dem Pi |
 | Seekarten | alle 30 Tage | letzter Stand |
+| Wetterseiten | nur beim Öffnen oder auf Knopfdruck | letztes Bild |
 
 Ein Update prüft die Prüfsumme und danach, ob die neue Fassung antwortet. Sonst kommt die alte zurück. Unterwegs (über 1 kn, aktive Route oder Ankerwache) lädt der Pi die neue Fassung nur und spielt sie erst danach ein.
 

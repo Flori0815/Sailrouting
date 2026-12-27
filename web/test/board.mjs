@@ -23,18 +23,34 @@ const opt = join(data, "opt");
 const web = join(opt, "versions/2026.01.02-0800/web");
 const { SAILSIM, ORC } = process.env;
 mkdirSync(join(web, "sailsim"), { recursive: true });
-for (const name of readdirSync(join(root, "dist"))) if (name !== "sailsim") symlinkSync(join(root, "dist", name), join(web, name));
+for (const name of readdirSync(join(root, "dist"))) if (!["sailsim", "wetterseiten.json"].includes(name)) symlinkSync(join(root, "dist", name), join(web, name));
 if (SAILSIM) {
   cpSync(SAILSIM, join(web, "sailsim"), { recursive: true });
   cpSync(ORC, join(data, "orc"), { recursive: true });
 } else writeFileSync(join(web, "sailsim/index.html"), "<!doctype html><h1>Platzhalter</h1>");
 writeFileSync(join(web, "../VERSION"), "2026.01.02-0800");
 writeFileSync(join(web, "changelog.json"), JSON.stringify([{ version: "2026.01.02-0800", changes: ["Erste Fassung"] }]));
+// Wetterseiten: eine hohe Seite mit schwebendem Hinweis, eine kaputte und eine, die der Pi nicht abrufen darf
+let calls = 0;
+const site = createServer((q, r) => {
+  if (q.url === "/weg") return r.writeHead(404).end("weg");
+  calls++;
+  r.setHeader("content-type", "text/html; charset=utf-8");
+  r.end(`<!doctype html><body style="margin:0;font:32px sans-serif"><div style="position:fixed;inset:0;background:red">Cookies?</div><h1>Seewetter ${calls}</h1><div style="height:3000px;background:linear-gradient(#cde,#246)"></div><p>Ende</p>`);
+}).listen(8099, "127.0.0.1");
+writeFileSync(join(web, "wetterseiten.json"), JSON.stringify([
+  { id: "see", name: "Seewetter", by: "Amt", url: "http://127.0.0.1:8099/" },
+  { id: "weg", name: "Kaputt", by: "Amt", url: "http://127.0.0.1:8099/weg" },
+  { id: "windy", name: "Windy", by: "windy.com", url: "https://www.windy.com/", live: true, embed: "http://127.0.0.1:8099/live" },
+]));
+// Als root startet Chromium nur ohne Sandkasten; auf dem Pi läuft der Server ohne Rechte und mit
+const wrapper = join(data, "browser.sh");
+writeFileSync(wrapper, `#!/bin/sh\nexec "${chromium.executablePath()}" --no-sandbox "$@"\n`, { mode: 0o755 });
 // GitHub mit einer neueren Fassung
 const github = createServer((q, r) => r.end(JSON.stringify(q.url.endsWith("version.json") ? { version: "2026.01.03-0800" } : [{ version: "2026.01.03-0800", changes: ["Etwas Neues"] }]))).listen(8098, "127.0.0.1");
 const report = (text, running) => writeFileSync(join(opt, "update.json"), JSON.stringify({ time: Date.now() / 1000, text, running, failed: false }));
 report("Eingerichtet", false);
-const bord = spawn(resolve(process.env.BORD ?? join(root, "../bord/target/debug/bord")), ["serve", "--data", data, "--web", web, "--port", "8097", "--home", "http://127.0.0.1:9", "--releases", "http://127.0.0.1:8098"], { stdio: "ignore" });
+const bord = spawn(resolve(process.env.BORD ?? join(root, "../bord/target/debug/bord")), ["serve", "--data", data, "--web", web, "--port", "8097", "--home", "http://127.0.0.1:9", "--releases", "http://127.0.0.1:8098"], { stdio: "ignore", env: { ...process.env, BORD_BROWSER: wrapper } });
 const home = await preview({ root, preview: { port: 4312, host: "127.0.0.1" }, logLevel: "error" });
 const browser = await chromium.launch();
 
@@ -255,10 +271,72 @@ async function onBoard() {
 
   // Fällt der Server aus, darf keine alte Lage stehen bleiben
   await view(page, "drive");
+  await pages;
   bord.kill();
   await until(page, "alarms", "Keine Verbindung");
   assert.doesNotMatch(await page.textContent("#live"), /Fahrt ü. Grund\d/);
   assert.deepEqual(errors, []);
+}
+
+/** Wetterseiten: einmal geöffnet, danach ohne Internet da */
+async function weather() {
+  for (let i = 0; i < 100 && !(await get("system").catch(() => null)); i++) await new Promise((r) => setTimeout(r, 100));
+  const { page, errors } = await open("http://127.0.0.1:8097/");
+  await view(page, "brief");
+  await page.locator("#pages .page", { hasText: "Seewetter" }).click();
+  await page.locator("#page img").waitFor({ timeout: 60_000 });
+  const size = () => page.locator("#page img").evaluate(async (i) => (await i.decode(), [i.naturalWidth, i.naturalHeight]));
+  const [w, h] = await size();
+  assert.ok(w === 1230 && h > 4500 && h < 5500, `Ganze Seite: ${w} × ${h}`);
+  // Der schwebende Hinweis ist weg: oben ist nichts rot
+  const red = await page.locator("#page img").evaluate((i) => {
+    const c = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d");
+    c.drawImage(i, 1200, 5, 1, 1, 0, 0, 1, 1);
+    return [...c.getImageData(0, 0, 1, 1).data];
+  });
+  assert.ok(red[1] > 200, String(red));
+  assert.equal(await page.locator("#page a").count(), 0, "Am Pi führt nichts aus der Seite hinaus");
+  await picture(page, "wetterseite");
+  // Ohne Internet: Das alte Bild bleibt, der Grund steht dabei
+  site.close();
+  site.closeAllConnections();
+  await page.click("#page >> text=Neu holen");
+  await until(page, "page", "Nicht erneuert: Kein Internet");
+  assert.deepEqual(await size(), [w, h]);
+  await page.click("#page >> text=Schließen");
+  site.listen(8099, "127.0.0.1");
+  await page.click("#pages >> text=Alle für unterwegs holen");
+  await until(page, "toast", "1 von 2 geholt");
+  await page.locator("#pages .page", { hasText: "Fehler (404)" }).waitFor();
+  assert.equal((await fetch("http://127.0.0.1:8097/api/weather/windy", { method: "POST" })).status, 502);
+  await page.locator("#pages").scrollIntoViewIfNeeded();
+  await picture(page, "wetterseiten");
+
+  // Am Handy: Bildschirmfoto ablegen, dann steht es auch am Pi
+  const phone = await browser.newPage({ viewport: { width: 390, height: 780 }, locale: "de-DE" });
+  await phone.goto("http://localhost:8097/");
+  await view(phone, "brief");
+  await phone.locator("#pages .page", { hasText: "Windy" }).click();
+  await phone.locator("#page iframe").waitFor();
+  assert.equal(await phone.getAttribute("#page a", "href"), "https://www.windy.com/");
+  await phone.setInputFiles("#page input[type=file]", { name: "x.png", mimeType: "image/png", buffer: await phone.screenshot() });
+  await phone.locator("#page img").waitFor();
+  await picture(phone, "wetterseite-handy");
+  await phone.close();
+  assert.ok((await get("weather")).find((p) => p.id === "windy").time);
+  // Eigene Seiten nur öffentlich
+  await page.click("#pages summary");
+  await page.fill("#pages [aria-label='Name der Seite']", "Router");
+  await page.fill("#pages [type=url]", "https://192.168.1.1/");
+  await page.locator("#pages form button").click();
+  await until(page, "toast", "öffentlichen Seite");
+  await page.fill("#pages [type=url]", "https://hafen.example/wetter");
+  await page.locator("#pages form button").click();
+  await page.locator("#pages .page", { hasText: "Router" }).waitFor();
+  await page.click("[aria-label='Router löschen']");
+  await page.locator("#pages .page", { hasText: "Router" }).waitFor({ state: "detached" });
+  assert.deepEqual(errors, []);
+  await page.close();
 }
 
 /** Homepage mit Zugang zum privaten Repo */
@@ -336,8 +414,10 @@ async function synced() {
 }
 
 let failed = false;
+let pages;
 try {
-  await Promise.all([onBoard(), synced()]);
+  pages = weather();
+  await Promise.all([onBoard(), synced(), pages]);
   console.log("Bordbetrieb und Abgleich in Ordnung");
 } catch (e) {
   failed = true;

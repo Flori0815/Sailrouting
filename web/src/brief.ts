@@ -18,6 +18,8 @@ export interface Host {
   edit: () => void;
   /** Nur an Bord */
   ride: (() => void) | null;
+  /** Wetterseiten, bleiben beim Neuzeichnen dieselben */
+  pages: HTMLElement;
   download: () => void;
   /** Ins Logbuch, wenn es eins gibt */
   note: ((text: string) => void) | null;
@@ -236,7 +238,7 @@ export function startBrief(host: Host) {
     width = Math.floor(box.clientWidth - (box.clientWidth < 600 ? 52 : 64));
     box.classList.toggle("busy", t.busy);
     if (!t.plan) {
-      return box.replaceChildren(make("header", {}, make("h1", { textContent: "Überblick" }), make("p", { textContent: t.busy || !t.forecast ? "Route wird berechnet …" : t.error ? `${t.error}.` : "Hier steht alles für den Törn, sobald Start und Ziel feststehen." }), button("Törn planen", host.edit, { className: "main" })));
+      return box.replaceChildren(make("header", {}, make("h1", { textContent: "Überblick" }), make("p", { textContent: t.busy || !t.forecast ? "Route wird berechnet …" : t.error ? `${t.error}.` : "Hier steht alles für den Törn, sobald Start und Ziel feststehen." }), button("Törn planen", host.edit, { className: "main" })), host.pages);
     }
     const p = t.plan;
     const r = along(t.invented ? {} : (t.forecast?.reports ?? {}), p.samples.map((s) => s.pos));
@@ -244,7 +246,7 @@ export function startBrief(host: Host) {
       ...(t.invented ? [make("p", { className: "banner", textContent: "Erfundenes Wetter, nur zum Üben" })] : []),
       headline(t, p, r.warnings.length),
       figures(p, t),
-      make("div", { className: "cards-grid" }, chart(t, p), report(t, r), todo(t), light(p), harbours(t, p), ...(expert() ? [sources()] : []), table(t)),
+      make("div", { className: "cards-grid" }, chart(t, p), report(t, r), host.pages, todo(t), light(p), harbours(t, p), ...(expert() ? [sources()] : []), table(t)),
       make("p", { className: "hint foot", textContent: `Nicht zur Navigation. Gerechnet aus Vorhersage und Modell der Obrigado, Stand ${onDay(Date.now() / 1000)}.` }),
     );
   }
