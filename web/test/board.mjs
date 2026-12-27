@@ -104,8 +104,22 @@ async function onBoard() {
   await until(page, "live", "Am Ziel");
   const route = (await get("state")).route;
   assert.ok(route.points.length >= 2);
-  await page.waitForTimeout(800);
+  // Der Plan vom Ablegen liegt auf dem Pi, jeder Punkt mit Zeit
+  assert.equal(route.stops.length, route.points.length);
+  assert.ok(route.stops.every((s) => s.due > 1e9));
+  await page.locator("button.lead", { hasText: /Im Plan|(hinter|vor) Plan/ }).waitFor({ timeout: 20_000 });
   await picture(page, "route");
+  await page.click("button.lead");
+  await page.locator(".voyage tr.now").waitFor();
+  assert.equal(await page.locator(".voyage tbody tr").count(), route.points.length);
+  assert.match(await page.locator(".voyage tbody tr").last().textContent(), /\d\d:\d\d\d\d:\d\d/);
+  await picture(page, "plan-und-stand");
+  await page.click(".voyage >> text=Ab hier neu vergleichen");
+  await until(page, "toast", "Verglichen wird ab jetzt");
+  const reset = (await get("state")).route;
+  assert.notEqual(reset.stops.at(-1).due, route.stops.at(-1).due);
+  await page.locator(".voyage .lead", { hasText: "Im Plan" }).waitFor();
+  await page.click(".voyage >> text=Schließen");
 
   // Unterwegs ausweichen: Rest der Route ab der eigenen Position ändern, dann weiterfahren
   await page.click("text=Route ändern");
@@ -121,6 +135,9 @@ async function onBoard() {
   await until(page, "live", "Am Ziel");
   const changed = (await get("state")).route;
   assert.deepEqual([changed.name, changed.leg, changed.points.length], [route.name, 1, route.points.length - route.leg + 2]);
+  // Der alte Plan bleibt der Vergleich; nur am neuen Punkt gibt es keine geplante Zeit
+  assert.equal(changed.stops.at(-1).due, reset.stops.at(-1).due);
+  assert.equal(changed.stops.filter((s) => s.due === null).length, 1);
   // Ein eigener Ort liegt auf dem Pi
   await view(page, "plan");
   await page.mouse.click(chart.x + 0.6 * chart.width, chart.y + 0.8 * chart.height, { button: "right" });

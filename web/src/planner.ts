@@ -13,6 +13,7 @@ import type { Bench } from "./pilot.ts";
 import { startLibrary } from "./library.ts";
 import { back, identity, outline } from "./routes.ts";
 import { isOpen, nameAt, nameNear, places, show as bubble, shut, startPlaces } from "./places.ts";
+import { stopsOf, type Stop } from "./schedule.ts";
 import { startShaping } from "./shape.ts";
 import { blocked, judge, miles, VERDICTS, type Trip } from "./trip.ts";
 import { along } from "./report.ts";
@@ -77,7 +78,7 @@ export interface Host {
   /** Route zum Abfahren an den Plotter geben, nur an Bord */
   /** Läuft an Bord nur eine Übung? */
   practice: () => boolean;
-  drive: ((name: string, points: Pos[], under: boolean) => Promise<void>) | null;
+  drive: ((name: string, points: Pos[], under: boolean, stops: Stop[]) => Promise<void>) | null;
 }
 
 export function startPlanner({ sheet, client: real, glyphs, store: shelf, active: visible, editing: editable, changed: tell, onward, here, drive, practice }: Host) {
@@ -560,7 +561,8 @@ function simplify() {
 }
 
 async function ride() {
-  if (!(await attempt(drive!(routeName(), store.course?.points ?? [...table.map((l) => l.from), goal()], store.under !== null)))) return;
+  const points = store.course?.points ?? [...table.map((l) => l.from), goal()];
+  if (!(await attempt(drive!(routeName(), points, store.under !== null, stopsOf(play ? null : plan, table, points, store.course !== null))))) return;
   // Eine Übung ist keine Fahrt, und der Rest einer Route keine neue
   if (!practice() && store.under === null) await sailed();
 }

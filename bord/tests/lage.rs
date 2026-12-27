@@ -3,7 +3,7 @@ use bord::demo::{date, iso, Boat, Event, Setup};
 use bord::geo::{approach, wrap, Pos};
 use bord::nmea::{days, sentence, Key, Message, Reader};
 use bord::record::{read, Recorder};
-use bord::state::{Active, Anchor, Limits, Marks, State};
+use bord::state::{Active, Anchor, Limits, Marks, State, Stop};
 
 fn near(a: f64, b: f64, tolerance: f64) {
     assert!((a - b).abs() < tolerance, "{a} statt {b}");
@@ -116,22 +116,60 @@ fn follows_a_route() {
     let a = Pos { lat: 54.5, lon: 10.5 };
     let b = a.moved(90.0, 5.0);
     let c = b.moved(0.0, 3.0);
-    let route = Active { name: "Test".into(), points: vec![a, b, c], leg: 1, from: Some(a) };
+    let route = Active { name: "Test".into(), points: vec![a, b, c], leg: 1, from: Some(a), ..Default::default() };
     let mut s = State::new(Limits::default(), Marks { route: Some(route), ..Default::default() });
     s.apply(fix(a.moved(90.0, 2.0).moved(180.0, 0.2), 6.0, 90.0), 0.0);
     let steer = s.snapshot(0.0, 1000.0).steer.unwrap();
     near(steer.xte, 0.2, 0.01);
     near(steer.rest, 6.0, 0.02);
     near(steer.arrival.unwrap(), 1000.0 + 3600.0, 15.0);
-    assert!(!s.advance(0.0));
+    assert!(!s.advance(0.0, 0.0));
     // Etwas neben dem Wegpunkt vorbei
     s.apply(fix(b.moved(90.0, 0.02).moved(180.0, 0.3), 6.0, 90.0), 1.0);
-    assert!(s.advance(1.0));
+    assert!(s.advance(1.0, 1.0));
     let steer = s.snapshot(1.0, 0.0).steer.unwrap();
     assert_eq!(steer.leg, 2);
     near(wrap(steer.bearing), 0.0, 1.0);
     s.apply(fix(c, 6.0, 0.0), 2.0);
-    assert!(!s.advance(2.0), "Am Ziel gibt es keinen nächsten Punkt");
+    assert!(s.advance(2.0, 2.0), "Am Ziel endet die Route");
+    assert!(!s.advance(3.0, 3.0), "Am Ziel gibt es keinen nächsten Punkt");
+}
+
+#[test]
+fn schedule() {
+    let a = Pos { lat: 54.4, lon: 10.2 };
+    let (b, c) = (a.moved(90.0, 5.0), a.moved(90.0, 10.0));
+    let stop = |pos, due| Stop { pos, due: Some(due), sail: None, real: None };
+    let stops = vec![stop(a, 1000.0), stop(b, 4000.0), stop(c, 7000.0)];
+    let route = Active { name: "Törn".into(), points: vec![a, b, c], stops, ..Default::default() };
+    let mut s = State::new(Limits::default(), Marks { route: Some(route), ..Default::default() });
+    let get = |s: &State| s.marks.route.clone().unwrap();
+    // Am Steg: Die Zeit des Ablegens wandert mit, bis das Boot fährt
+    s.apply(fix(a, 0.1, 0.0), 0.0);
+    assert!(s.advance(0.0, 900.0));
+    s.apply(fix(a, 0.1, 0.0), 1.0);
+    assert!(!s.advance(1.0, 901.0));
+    s.apply(fix(a, 0.1, 0.0), 2.0);
+    assert!(s.advance(2.0, 1600.0));
+    assert_eq!((get(&s).leg, get(&s).stop(), get(&s).stops[0].real), (1, Some(1), Some(1600.0)));
+    assert_eq!(get(&s).summary(), None, "Noch nichts gefahren");
+    s.apply(fix(b, 6.0, 90.0), 3.0);
+    assert!(s.advance(3.0, 4300.0));
+    assert_eq!(get(&s).summary().unwrap(), "Törn: Route beendet nach 1 von 2 Abschnitten, abgelegt 10 min später als geplant.");
+    // Unterwegs ein Punkt dazu: Der alte Plan gilt weiter, am neuen Punkt gibt es keine geplante Zeit
+    let (own, d) = (b.moved(90.0, 1.0), b.moved(60.0, 2.0));
+    let mut next = Active { name: "Törn".into(), points: vec![own, d, c], leg: 1, ..Default::default() };
+    next.follow(&get(&s));
+    assert_eq!(next.stops.iter().map(|s| s.due).collect::<Vec<_>>(), [Some(1000.0), Some(4000.0), None, Some(7000.0)]);
+    assert_eq!((next.stop(), next.stops[1].real), (Some(2), Some(4300.0)));
+    s.marks.route = Some(next);
+    s.apply(fix(d, 6.0, 90.0), 4.0);
+    assert!(s.advance(4.0, 5000.0));
+    // Der Steg liegt etwas neben dem Zielpunkt
+    s.apply(fix(c.moved(0.0, 0.08), 2.0, 90.0), 5.0);
+    assert!(s.advance(5.0, 7600.0));
+    assert!(get(&s).done);
+    assert_eq!(get(&s).summary().unwrap(), "Törn: am Ziel 10 min später als geplant, abgelegt 10 min später als geplant. Unterwegs 1 h 40, geplant 1 h 40.");
 }
 
 #[test]
@@ -185,14 +223,14 @@ fn simulation_follows_the_route() {
             let points = vec![at(0.0, 0.0), at(0.5, 0.0), at(0.1, 0.1), at(0.1, 0.6)];
             let setup = Setup { rate, speed: 12.0, ..Default::default() };
             let (mut s, mut r, mut boat) = (State::default(), Reader::default(), Boat::new(points[0], 1.8e9));
-            s.marks.route = Some(Active { name: "Zickzack".into(), points: points.clone(), leg: 0, from: None });
+            s.marks.route = Some(Active { name: "Zickzack".into(), points: points.clone(), ..Default::default() });
             let mut off = 0f64;
             for t in 0..1200 / rate {
                 let leg = s.marks.route.as_ref().unwrap().leg;
                 for line in boat.step(&setup, Some((points[leg], leg == 3))) {
                     s.apply(r.read(&line).unwrap(), t as f64);
                 }
-                s.advance(t as f64);
+                s.advance(t as f64, t as f64);
                 off = off.max(s.snapshot(t as f64, 0.0).steer.unwrap().xte.abs());
             }
             let now = f64::from(1200 / rate - 1);

@@ -7,7 +7,7 @@ use crate::program::Program;
 use crate::record::Recorder;
 use crate::share::Share;
 use crate::sources::{self, Source};
-use crate::state::{Active, Anchor, Marks, Mob, Simulation, Snapshot, State};
+use crate::state::{Active, Anchor, Marks, Mob, Simulation, Snapshot, State, Stop};
 use crate::store::{load, save, Config, Tiles, Track};
 use axum::extract::ws::{Message, WebSocket};
 use axum::extract::{DefaultBodyLimit, Path as Url, Query, Request, State as With, WebSocketUpgrade};
@@ -258,7 +258,13 @@ impl App {
         std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
         let track = Track::open(Path::new(":memory:")).map_err(|e| e.to_string())?;
         // Die Aufzeichnung fährt ihren eigenen Weg
-        let route = s.route.filter(|_| setup.replay.is_none()).map(|r| Active { leg: 0, from: None, ..r });
+        let route = s.route.filter(|_| setup.replay.is_none()).map(|r| Active {
+            leg: 0,
+            from: None,
+            done: false,
+            stops: r.stops.into_iter().map(|s| Stop { real: None, ..s }).collect(),
+            ..r
+        });
         lock(&self.recorder).close();
         *lock(&self.practice) = Some(Practice { setup, over: false, events: vec![], track, book: Logbook::new(&folder) });
         self.begin(Marks { route, ..Default::default() });
@@ -354,10 +360,17 @@ impl App {
     /// Alle 0,5 s: Lage verteilen, Route weiterschalten, Track und Logbuch führen
     fn tick(&self, last: &mut Option<(f64, crate::geo::Pos)>) {
         let _turn = lock(&self.turn);
-        if lock(&self.state).advance(self.now()) {
+        let done = |a: &Self| lock(&a.state).marks.route.as_ref().is_some_and(|r| r.done);
+        let before = done(self);
+        // Eigene Anweisung, sonst hielte das `if` die Sperre
+        let changed = lock(&self.state).advance(self.now(), system_clock());
+        if changed {
             self.mark(|_| ());
         }
         let s = self.snapshot();
+        if !before && done(self) {
+            self.conclude(&s);
+        }
         self.live.send_replace(serde_json::to_string(&s).unwrap_or_default());
         if let Some(p) = s.values.pos {
             // Alle 10 s oder 20 m, im Hafen nur, wenn sich etwas tut
@@ -424,6 +437,14 @@ impl App {
             if let Err(e) = self.logbook.put_track(&crate::demo::iso(start)[..10], &points) {
                 eprintln!("Track: {e}");
             }
+        }
+    }
+
+    /// Geplant gegen gefahren ins Logbuch
+    fn conclude(&self, s: &Snapshot) {
+        let text = s.route.as_ref().and_then(Active::summary);
+        if let Some(text) = text.filter(|_| lock(&self.config).auto_log) {
+            self.write_auto(&text, "ereignis", s);
         }
     }
 
@@ -528,8 +549,9 @@ pub fn routes(app: Arc<App>) -> Router {
         .route("/api/recordings/{name}", get(recording))
         .route("/api/key", get(public_key))
         .route("/schluessel", get(key_page))
-        .route("/api/route", put(set_route).delete(|With(a): Shared| async move { a.mark(|s| s.marks.route = None) }))
+        .route("/api/route", put(set_route).delete(end_route))
         .route("/api/route/next", post(next_point))
+        .route("/api/route/stops", put(set_stops))
         .route("/api/mob", post(mob).delete(|With(a): Shared| async move { a.mark(|s| s.marks.mob = None) }))
         .route("/api/anchor", put(anchor).delete(|With(a): Shared| async move { a.mark(|s| s.marks.anchor = None) }))
         .route("/api/quiet/{id}", post(|With(a): Shared, Url(id): Url<String>| async move { lock(&a.state).quiet(&id, a.now()) }))
@@ -630,19 +652,66 @@ fn own_address() -> Option<std::net::IpAddr> {
     s.local_addr().ok().map(|a| a.ip()).filter(|ip| !ip.is_unspecified())
 }
 
-async fn set_route(With(app): Shared, Json(mut r): Json<Active>) -> Answer<()> {
+#[derive(Deserialize)]
+struct Start {
+    #[serde(flatten)]
+    route: Active,
+    /// Rest der laufenden Route, unterwegs geändert
+    #[serde(default)]
+    change: bool,
+}
+
+async fn set_route(With(app): Shared, Json(Start { route: mut r, change }): Json<Start>) -> Answer<()> {
     if r.points.is_empty() || r.points.len() > 2000 || !r.points.iter().all(|p| p.valid()) {
         return Err("Die Route braucht gültige Punkte".into());
     }
     r.leg = r.leg.min(r.points.len() - 1);
-    app.mark(|s| s.marks.route = Some(r));
+    if !r.stops.is_empty() && r.stops.len() != r.points.len() {
+        return Err("Der Fahrplan passt nicht zur Route".into());
+    }
+    app.mark(|s| {
+        if let Some(old) = s.marks.route.as_ref().filter(|_| change) {
+            r.follow(old);
+        }
+        s.marks.route = Some(r);
+    });
     Ok(())
 }
 
+async fn end_route(With(app): Shared) {
+    let s = app.snapshot();
+    if s.route.as_ref().is_some_and(|r| !r.done) {
+        app.conclude(&s);
+    }
+    app.mark(|s| s.marks.route = None);
+}
+
+/// Ab hier neu vergleichen: Zeiten und Segel für den Rest der Route
+async fn set_stops(With(app): Shared, Json(list): Json<Vec<Stop>>) -> Answer<()> {
+    let mut fits = false;
+    app.mark(|s| {
+        let Some(r) = s.marks.route.as_mut() else { return };
+        let Some(at) = r.stop().filter(|at| r.stops.len() - at == list.len()) else { return };
+        fits = true;
+        for (old, new) in r.stops[at..].iter_mut().zip(list) {
+            (old.due, old.sail) = (new.due, new.sail);
+        }
+    });
+    if fits {
+        Ok(())
+    } else {
+        Err("Die Route ist inzwischen eine andere".into())
+    }
+}
+
 async fn next_point(With(app): Shared) {
-    let pos = app.snapshot().values.pos;
+    let Snapshot { time: clock, values, .. } = app.snapshot();
+    let pos = values.pos;
     app.mark(|s| {
         if let Some(r) = s.marks.route.as_mut().filter(|r| r.leg + 1 < r.points.len()) {
+            if let Some(i) = r.stop() {
+                r.stops[i].real = Some(clock);
+            }
             (r.leg, r.from) = (r.leg + 1, pos);
         }
     });

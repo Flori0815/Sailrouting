@@ -34,7 +34,20 @@ impl Default for Limits {
     }
 }
 
+/// Punkt im Fahrplan: wann er beim Ablegen geplant war und wann das Boot wirklich dort war, Unixzeit
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Stop {
+    pub pos: Pos,
+    #[serde(default)]
+    pub due: Option<f64>,
+    /// Geplante Segel auf dem Weg hierher
+    #[serde(default)]
+    pub sail: Option<String>,
+    #[serde(default)]
+    pub real: Option<f64>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Active {
     pub name: String,
@@ -45,6 +58,68 @@ pub struct Active {
     /// Anfang der aktuellen Strecke
     #[serde(default)]
     pub from: Option<Pos>,
+    /// Fahrplan. Endet am selben Punkt wie `points`, beginnt aber beim Ablegen, auch wenn die Route unterwegs eine andere wurde
+    #[serde(default)]
+    pub stops: Vec<Stop>,
+    /// Am Ziel gewesen
+    #[serde(default)]
+    pub done: bool,
+}
+
+/// So nah gilt ein Punkt der geänderten Route als der alte, sm
+const SAME: f64 = 0.03;
+/// Im Hafen endet die Fahrt am Steg, nicht am Punkt der Karte, sm. Setzung
+const BERTH: f64 = 0.1;
+
+impl Active {
+    /// Nächster Punkt im Fahrplan
+    pub fn stop(&self) -> Option<usize> {
+        (self.stops.len() + self.leg).checked_sub(self.points.len()).filter(|i| *i < self.stops.len())
+    }
+
+    /// Unterwegs geändert: Was gefahren ist, bleibt stehen, und wo die Punkte noch dieselben sind, auch die geplante Zeit
+    pub fn follow(&mut self, old: &Active) {
+        let Some(at) = old.stop() else { return };
+        let (gone, open) = old.stops.split_at(at);
+        self.stops = gone.to_vec();
+        for p in &self.points[1..] {
+            let known = open.iter().find(|s| s.pos.distance(*p) < SAME);
+            self.stops.push(known.cloned().unwrap_or(Stop { pos: *p, due: None, sail: None, real: None }));
+        }
+    }
+
+    /// Fürs Logbuch, ohne Uhrzeiten: Die Zeitzone kennt nur das Gerät, das es anzeigt
+    pub fn summary(&self) -> Option<String> {
+        let (first, last) = (self.stops.first()?, self.stops.last()?);
+        let late = |s: &Stop| {
+            let minutes = ((s.real? - s.due?) / 60.0).round() as i64;
+            Some(match minutes {
+                -2..=2 => "wie geplant".to_string(),
+                m => format!("{} {} als geplant", span(m.abs()), if m < 0 { "früher" } else { "später" }),
+            })
+        };
+        let took = |a: Option<f64>, b: Option<f64>| Some(span(((b? - a?) / 60.0).round() as i64));
+        let mut text = match (self.done, late(last)) {
+            (true, Some(l)) => format!("{}: am Ziel {l}", self.name),
+            (true, None) => format!("{}: am Ziel", self.name),
+            _ => format!("{}: Route beendet nach {} von {} Abschnitten", self.name, self.stop()?.checked_sub(1).filter(|n| *n > 0)?, self.stops.len() - 1),
+        };
+        if let Some(l) = late(first) {
+            text += &format!(", abgelegt {l}");
+        }
+        if let (true, Some(real), Some(due)) = (self.done, took(first.real, last.real), took(first.due, last.due)) {
+            text += &format!(". Unterwegs {real}, geplant {due}");
+        }
+        Some(text + ".")
+    }
+}
+
+fn span(minutes: i64) -> String {
+    if minutes < 60 {
+        format!("{minutes} min")
+    } else {
+        format!("{} h {:02}", minutes / 60, minutes % 60)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -329,8 +404,10 @@ impl State {
         v
     }
 
-    /// Weiterschalten auf den nächsten Wegpunkt. Wahr, wenn sich die Route geändert hat
-    pub fn advance(&mut self, now: f64) -> bool {
+    /// Weiterschalten auf den nächsten Wegpunkt und den Fahrplan führen. Wahr, wenn sich die Route geändert hat
+    pub fn advance(&mut self, now: f64, system: f64) -> bool {
+        let clock = self.clock(now, system);
+        let sog = self.values(now).sog;
         let Some(pos) = self.values(now).pos else { return false };
         let Some(r) = &mut self.marks.route else { return false };
         let from = *r.from.get_or_insert(pos);
@@ -339,9 +416,28 @@ impl State {
         let left = pos.distance(target);
         // Auch wer den Wegpunkt mit etwas Abstand querab lässt, ist vorbei
         let passed = along > from.distance(target) && left < 10.0 * self.limits.arrival;
+        let stop = r.stop();
         if r.leg + 1 < r.points.len() && (left < self.limits.arrival || passed) {
+            if let Some(i) = stop {
+                r.stops[i].real = Some(clock);
+            }
             r.from = Some(target);
             r.leg += 1;
+            return true;
+        }
+        // Am Steg liegt der erste Punkt schon hinter dem Boot, abgelegt hat es noch nicht
+        if let (Some(1), Some(s)) = (stop, r.stops.first_mut()) {
+            let still = sog.is_none_or(|v| v < 1.0) && pos.distance(s.pos) < BERTH;
+            if still && s.real.is_none_or(|t| clock - t > 60.0) {
+                s.real = Some(clock);
+                return true;
+            }
+        }
+        if r.leg > 0 && r.leg + 1 == r.points.len() && !r.done && left < self.limits.arrival.max(BERTH) {
+            r.done = true;
+            if let Some(s) = r.stops.last_mut() {
+                s.real = Some(clock);
+            }
             return true;
         }
         false
