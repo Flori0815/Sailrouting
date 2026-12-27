@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { bearing, departures, duration, gpx, legs, moment, oneOff, SAILS } from "../src/plan.ts";
 import { flatten, invent, SCENARIO, windAt } from "../src/weather.ts";
+import { hits, side } from "../src/hits.ts";
 import { around, covers, mesh, pack } from "../src/past.ts";
 import { readFileSync } from "node:fs";
 import { simLink } from "../src/sim.ts";
@@ -42,6 +43,22 @@ test("Schläge", () => {
   assert.equal(l[2].end, 4200);
   // Alles zusammen ergibt die ganze Strecke
   assert.ok(Math.abs(l.reduce((s, x) => s + x.distance, 0) - 12) < 1e-9);
+});
+
+test("Woher Wind, Wellen und Strom das Boot treffen", () => {
+  const s = (over) => sample({ heading: 90, cog: 90, windFrom: 135, waveFrom: 45, hs: 1, set: 90, drift: 1, ...over });
+  const p = { departure: 0, arrival: 7200, samples: [s({}), s({ time: 3600 })] };
+  const round = (h) => Object.values(h).map((x) => x && Math.round(x.angle));
+  // Wind schräg von vorn an Steuerbord, Welle an Backbord, der Strom schiebt
+  assert.deepEqual(round(hits(p, 0, 1)).map(Math.abs), [45, 45, 180]);
+  assert.deepEqual([side(45), side(-45), side(180), side(-3)], ["45° Stb", "45° Bb", "von achtern", "von vorn"]);
+  assert.ok(hits(p, 0, 1).waves.angle < 0);
+  // Mittel über Nord hinweg, nicht 180°
+  const north = { ...p, samples: [s({ heading: 0, windFrom: 350 }), s({ heading: 0, windFrom: 10, time: 3600 })] };
+  assert.equal(round(hits(north, 0, 1))[0], 0);
+  // Nur die eigenen Teilschritte, und kurze Schläge zählen vom Weg aus
+  assert.equal(round(hits({ ...p, samples: [s({}), s({ time: 3600, short: true, heading: 180, cog: 135 })] }, 1, 1))[0], 0);
+  assert.equal(hits({ ...p, samples: [s({ drift: 0 })] }, 0, 0).current, null);
 });
 
 test("Zwischen zwei Punkten", () => {

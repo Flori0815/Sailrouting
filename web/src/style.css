@@ -407,6 +407,11 @@ input[type="range"] { width: 100%; margin: 2px 0 0; accent-color: var(--blue); }
 p.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--soft); margin: 6px 0 0; }
 .scroll { overflow-x: auto; }
 .legs td { white-space: nowrap; padding-right: 12px; }
+.hits { display: flex; align-items: center; gap: 6px; }
+.legs td small { display: block; color: var(--soft); font-size: inherit; }
+.hit { flex: none; }
+.hit .hull { fill: var(--line); stroke: var(--soft); }
+.hit .flow { fill: none; stroke: var(--wind); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .notes { margin: 0 0 10px; padding: 0 0 0 18px; color: var(--warn); font-size: 13.5px; }
 .error { color: var(--bad); margin: 0; }
 #departures, #saved { list-style: none; margin: 8px 0 0; padding: 0; }

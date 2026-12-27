@@ -4,6 +4,7 @@ import { $, button, make } from "./dom.ts";
 import { expert } from "./expert.ts";
 import { aged } from "./freshness.ts";
 import type { Origin } from "./origins.ts";
+import { cell, hits } from "./hits.ts";
 import { at, bearing, dayOf, duration, GROUPS, moment, number, onDay, SAILS } from "./plan.ts";
 import { assess } from "./rating.ts";
 import { along, synopsis, type Passage } from "./report.ts";
@@ -217,16 +218,35 @@ export function startBrief(host: Host) {
     const { legs: how } = rated(t);
     const rows = t.legs.map((l, i) => {
       const wind = l.wind.map((w) => number(w));
-      const row = make("tr", { onclick: () => host.setTime(l.start) }, ...[at(l.start), l.action, SAILS[l.sail].name, bearing(l.heading), `${number(l.distance, 1)} sm`, `${wind[0] === wind[1] ? wind[0] : wind.join("–")} kn, Bö ${number(l.gust)}`, `${number(l.hs, 1)} m`].map((v, k) => (l.canal && (k === 3 || k > 4) ? "" : v)).map((v) => make("td", { textContent: v })));
-      row.append(make("td", {}, depth(how[i])), make("td", {}, chip(how[i])), make("td", {}, l.canal ? "" : simButton(simLink(t.names.join(" → "), t.plan!, t.legs, i))));
-      row.children[2].prepend(make("i", { className: "sail", style: `background:${GROUPS[SAILS[l.sail].group].color}` }));
+      const two = (first: string, ...second: (Node | string)[]) => make("td", {}, first, make("small", {}, ...second));
+      const sail = SAILS[l.sail].name;
+      // Das neue Segel steht schon darunter
+      const what = l.action === sail ? (l.sail === "motor" ? "Motor an" : "Segelwechsel") : l.action.replace(`, ${sail}`, "");
+      const row = make(
+        "tr",
+        { onclick: () => host.setTime(l.start) },
+        make("td", { textContent: at(l.start) }),
+        two(what, make("i", { className: "sail", style: `background:${GROUPS[SAILS[l.sail].group].color}` }), sail),
+        two(l.canal ? "" : bearing(l.heading), `${number(l.distance, 1)} sm`),
+      );
+      const h = l.canal ? null : hits(t.plan!, l.first, (t.legs[i + 1]?.first ?? t.plan!.samples.length) - 1);
+      row.append(
+        ...(h
+          ? [
+              cell(h.wind, `${wind[0] === wind[1] ? wind[0] : wind.join("–")} kn, Bö ${number(l.gust)}`),
+              cell(h.waves, `${number(l.hs, 1)} m`),
+              cell(h.current, h.current ? `${number(h.current.strength, 1)} kn` : "keiner"),
+            ]
+          : [make("td"), make("td"), make("td")]),
+      );
+      row.append(make("td", {}, chip(how[i]), make("small", {}, depth(how[i]))), make("td", {}, l.canal ? "" : simButton(simLink(t.names.join(" → "), t.plan!, t.legs, i))));
       return row;
     });
     return card(
       "Schlag für Schlag",
       { className: "card wide legs" },
-      make("p", { className: "hint", textContent: "„Ansehen“ zeigt den Abschnitt im SailSim: Wind, Wellen und Strom wie vorhergesagt und wie sich das Boot darin verhält." }),
-      make("div", { className: "scroll" }, make("table", {}, make("thead", {}, make("tr", {}, ...["Zeit", "Manöver", "Segel", "Kurs", "Strecke", "Wind", "Wellen", "Tiefe", "Skala", "SailSim"].map((h) => make("th", { textContent: h })))), make("tbody", {}, ...rows, make("tr", {}, make("td", { textContent: at(t.plan!.arrival) }), make("td", { textContent: "Ankunft", colSpan: 9 }))))),
+      make("p", { className: "hint", textContent: "„Ansehen“ zeigt den Abschnitt im SailSim: Wind, Wellen und Strom wie vorhergesagt und wie sich das Boot darin verhält. Die Pfeile zeigen, von wo Wind, Wellen und Strom das Boot treffen: Der Bug zeigt nach oben, der Winkel zählt vom Bug aus." }),
+      make("div", { className: "scroll" }, make("table", {}, make("thead", {}, make("tr", {}, ...["Zeit", "Manöver, Segel", "Kurs", "Wind", "Wellen", "Strom", "Skala, Tiefe", "SailSim"].map((h) => make("th", { textContent: h })))), make("tbody", {}, ...rows, make("tr", {}, make("td", { textContent: at(t.plan!.arrival) }), make("td", { textContent: "Ankunft", colSpan: 7 }))))),
     );
   }
 
