@@ -5,6 +5,7 @@
 - **Wind und Wellen:** Deutscher Wetterdienst (ICON-D2, ICON-EU, CWAM, EWAM, GWAM), CC BY 4.0. Umgerechnet auf ein regelmäßiges Gitter und gerundet.
 - **Seewetterbericht und Warnungen:** Deutscher Wetterdienst, CC BY 4.0, im Wortlaut, nach Gebieten ausgewählt.
 - **Karte außerhalb:** © OpenStreetMap-Mitwirkende, ODbL.
+- **Wetterseiten:** nur Adressen. Jeder Pi ruft sie selbst ab, wenn jemand an Bord sie öffnet; die Bilder bleiben auf dem Pi.
 - **Fahrt des Boots:** `data/polar.json` aus [SailSim](https://github.com/Flori0815/SailSim).
 - Router: serde, serde_json, wasm-bindgen (MIT oder Apache-2.0).
 - Oberfläche: MapLibre GL JS (BSD-3-Clause), suncalc (BSD-2-Clause), QR Code Generator for JavaScript (MIT), Texte unten.

@@ -103,6 +103,7 @@ dependencies = [
  "axum",
  "fastrand",
  "flate2",
+ "futures-util",
  "reqwest",
  "rusqlite",
  "serde",
@@ -111,6 +112,7 @@ dependencies = [
  "tar",
  "tempfile",
  "tokio",
+ "tokio-tungstenite",
  "tower-http",
 ]
 

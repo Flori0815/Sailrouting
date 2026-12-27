@@ -14,4 +14,5 @@ pub mod sources;
 pub mod state;
 pub mod store;
 pub mod update;
+pub mod weather;
 pub mod web;

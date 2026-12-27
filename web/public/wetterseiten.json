@@ -1,0 +1,10 @@
+[
+  { "id": "dwd-see", "name": "Seewetter Nord- und Ostsee", "by": "Deutscher Wetterdienst", "url": "https://www.dwd.de/DE/leistungen/seewetternordostsee/seewetternordostsee.html" },
+  { "id": "dwd-kueste", "name": "Küstenseewetter", "by": "Deutscher Wetterdienst", "url": "https://www.dwd.de/DE/leistungen/kuestenseewetterbericht/kuestenseewetterbericht.html" },
+  { "id": "dwd-mittel", "name": "Seewetter, 5 Tage", "by": "Deutscher Wetterdienst", "url": "https://www.dwd.de/DE/leistungen/mittelfristseewetterbericht/mittelfristseewetterbericht.html" },
+  { "id": "dwd-karten", "name": "Wetterkarten mit Fronten", "by": "Deutscher Wetterdienst", "url": "https://www.dwd.de/DE/leistungen/hobbymet_wk_europa/hobbyeuropakarten.html" },
+  { "id": "bsh-wasser", "name": "Wasserstand Ostsee", "by": "Bundesamt für Seeschifffahrt und Hydrographie", "url": "https://www2.bsh.de/aktdat/wvd/ostsee/Ostsee.html" },
+  { "id": "dmi", "name": "Seewetter Dänemark", "by": "Danmarks Meteorologiske Institut", "url": "https://www.dmi.dk/farvandsudsigter/" },
+  { "id": "windy", "name": "Windy", "by": "windy.com", "url": "https://www.windy.com/?54.5,11.0,8", "live": true, "embed": "https://embed.windy.com/embed2.html?lat=54.5&lon=11.0&zoom=7&level=surface&overlay=wind&product=ecmwf&metricWind=kt&metricTemp=%C2%B0C" },
+  { "id": "windfinder", "name": "Windfinder", "by": "windfinder.com", "url": "https://de.windfinder.com/", "live": true }
+]

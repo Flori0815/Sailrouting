@@ -10,7 +10,7 @@ use crate::sources::{self, Source};
 use crate::state::{Active, Anchor, Marks, Mob, Simulation, Snapshot, State};
 use crate::store::{load, save, Config, Tiles, Track};
 use axum::extract::ws::{Message, WebSocket};
-use axum::extract::{Path as Url, Query, Request, State as With, WebSocketUpgrade};
+use axum::extract::{DefaultBodyLimit, Path as Url, Query, Request, State as With, WebSocketUpgrade};
 use axum::http::{header, HeaderMap, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Response};
@@ -74,6 +74,7 @@ pub struct App {
     voyage: Mutex<Voyage>,
     tiles: Mutex<BTreeMap<String, Tiles>>,
     pub logbook: Logbook,
+    pub weather: crate::weather::Weather,
     status: Mutex<BTreeMap<String, Status>>,
     tasks: Mutex<Vec<JoinHandle<()>>>,
     live: watch::Sender<String>,
@@ -110,6 +111,7 @@ impl App {
             track: Mutex::new(Track::open(&data.join("track.sqlite"))?),
             state: Mutex::new(State::new(config.limits.clone(), marks)),
             logbook: Logbook::new(&data),
+            weather: crate::weather::Weather::new(&data, &web),
             config: Mutex::new(config),
             recorder: Mutex::new(Recorder::new(data.join("nmea"))),
             data,
@@ -540,6 +542,14 @@ pub fn routes(app: Arc<App>) -> Router {
         .route("/api/routes/{id}", put(|a, id, v| put_saved("routes", a, id, v)).delete(|a, id| drop_saved("routes", a, id)))
         .route("/api/places", get(|With(a): Shared| async move { Json(a.logbook.saved("places")) }))
         .route("/api/places/{id}", put(|a, id, v| put_saved("places", a, id, v)).delete(|a, id| drop_saved("places", a, id)))
+        .route("/api/weather", get(|With(a): Shared| async move { Json(serde_json::to_value(a.weather.list()).unwrap_or_default()) }))
+        .route("/api/weather/{id}", post(fetch_page).put(add_page).delete(|With(a): Shared, Url(id): Url<String>| async move { Ok::<_, Fail>(a.weather.drop(&id)?) }))
+        .route(
+            "/api/weather/{id}/image",
+            get(page_image)
+                .put(|With(a): Shared, Url(id): Url<String>, body: axum::body::Bytes| async move { Ok::<_, Fail>(a.weather.put(&id, &body)?) })
+                .layer(DefaultBodyLimit::max(crate::weather::LARGEST)),
+        )
         .route("/charts/{name}/{z}/{x}/{y}", get(tile))
         .route("/forecast/{file}", get(forecast))
         .fallback_service(files)
@@ -723,6 +733,26 @@ async fn drop_saved(kind: &'static str, With(app): Shared, Url(id): Url<String>)
     app.logbook.put_saved(kind, &id, None)?;
     app.want_sync.notify_one();
     Ok(())
+}
+
+async fn fetch_page(With(app): Shared, Url(id): Url<String>) -> Answer<()> {
+    // Eigene Aufgabe: Wer die Seite schließt, soll sie später trotzdem vorfinden
+    tokio::spawn(async move { app.weather.fetch(&id).await }).await?.map_err(|e| Fail(StatusCode::BAD_GATEWAY, e.to_string()))
+}
+
+#[derive(Deserialize)]
+struct NewPage {
+    name: String,
+    url: String,
+}
+
+async fn add_page(With(app): Shared, Url(id): Url<String>, Json(p): Json<NewPage>) -> Answer<()> {
+    Ok(app.weather.add(&id, &p.name, &p.url)?)
+}
+
+async fn page_image(With(app): Shared, Url(id): Url<String>) -> Answer<Response> {
+    let (kind, body) = app.weather.image(&id).map_err(|e| Fail(StatusCode::NOT_FOUND, e.to_string()))?;
+    Ok(([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, "no-cache"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff")], body).into_response())
 }
 
 async fn tile(With(app): Shared, Url((name, z, x, y)): Url<(String, u32, u32, String)>) -> Answer<Response> {

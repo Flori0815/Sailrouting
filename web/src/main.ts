@@ -14,6 +14,7 @@ import { ONLINE, Sheet, type ChartSource } from "./map.ts";
 import { adopt, lastPoints, startPlanner } from "./planner.ts";
 import { startBoardSetup, startHomeSetup } from "./setup.ts";
 import { startShare } from "./share.ts";
+import { startPages } from "./weather-pages.ts";
 import { access, api, BoardStore, GithubStore, LocalStore, type Store } from "./sync.ts";
 
 type View = "plan" | "brief" | "drive" | "log" | "setup";
@@ -114,8 +115,10 @@ const freshness: ReturnType<typeof startFreshness> | null = startFreshness(() =>
     sync: board ? { on: !!system?.synced, good: s?.good ?? null, error: s?.error ?? null } : { on: access() !== null, ...synced },
   };
 });
+const pages = startPages(board);
 const brief: ReturnType<typeof startBrief> | null = startBrief({
   trip: planner.trip,
+  pages: pages.box,
   origins: () => freshness!.list(),
   explain: (id) => freshness!.show(id),
   setTime: planner.setTime,
@@ -146,6 +149,7 @@ function go(next: View) {
   if (before === "log" && next !== "log") sheet.set("past", []);
   planner.toggle(next === "plan" || next === "brief", next === "plan");
   brief?.toggle(next === "brief");
+  if (next === "brief") void pages.refresh();
   live?.toggle(next === "drive");
   if ((next === "plan" || next === "brief") && before !== next) {
     planner.overview();
