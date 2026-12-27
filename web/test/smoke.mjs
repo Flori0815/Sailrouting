@@ -88,6 +88,11 @@ async function desktop() {
   await page.locator(".scale-card summary").click();
   for (const t of ["Wetter unterwegs", "Seewetterbericht", "Wasserstand", "Selbst nachsehen", "Licht", "Häfen am Weg", "Stand der Daten", "Schlag für Schlag"]) assert.ok(await page.locator("#brief h2", { hasText: t }).isVisible(), t);
   assert.match(await page.textContent("#brief h1"), /→ Travemünde/);
+  const leg = page.locator(".legs tbody tr").first();
+  assert.match(await leg.textContent(), /Bö \d+(\d+° (Stb|Bb)|von (vorn|achtern))/);
+  assert.ok((await leg.locator(".hit").count()) >= 2, "Pfeile für Wind und Wellen");
+  await page.locator(".legs").scrollIntoViewIfNeeded();
+  await picture(page, "schlaege");
   await page.locator(".chart").hover();
   assert.match(await page.textContent(".tip"), /Wind \d{3}° \d+ kn/);
   await page.locator(".todo input").first().check();
