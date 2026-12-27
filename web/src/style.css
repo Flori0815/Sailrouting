@@ -316,6 +316,16 @@ input[type="range"] { width: 100%; margin: 2px 0 0; accent-color: var(--blue); }
 .verdict.over { background: var(--over); border-color: var(--bad); }
 .verdict small { color: var(--soft); margin-top: 4px; }
 #result .row button, #offer .row button { flex: 1; min-height: 44px; }
+.way, .news { margin: 0 0 8px; }
+.news { padding: 6px 10px; border-radius: 6px; background: var(--pick); font-weight: 600; }
+.way:last-child, .news:last-child { margin-bottom: 0; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.two button { display: grid; gap: 1px; padding: 8px; }
+.two small { color: var(--soft); font-size: 12.5px; }
+.offer { padding: 10px 12px; border: 2px dashed #6a4ce2; border-radius: 8px; }
+.offer p { margin: 4px 0 8px; }
+.offer .field { margin: 0 0 8px; }
+.offer .row button { flex: 1; min-height: 44px; }
 #offer { background: var(--pick); }
 #offer small { color: var(--soft); }
 #offer h2 { font-size: 18px; margin: 0 0 4px; }
@@ -325,10 +335,10 @@ input[type="range"] { width: 100%; margin: 2px 0 0; accent-color: var(--blue); }
 #offer .verdict { background: var(--paper); }
 .expert-switch { margin: 0; min-height: 44px; cursor: pointer; }
 #setup > .expert-switch { margin-top: 18px; padding: 10px 0; border-top: 1px solid var(--line); }
-.expert-switch input { appearance: none; position: relative; width: 46px !important; height: 26px !important; margin: 0; border-radius: 13px; background: var(--edge); }
-.expert-switch input::before { content: ""; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--paper); transition: left 0.15s; }
-.expert-switch input:checked { background: var(--blue); }
-.expert-switch input:checked::before { left: 23px; }
+.expert-switch input, .offer .field input { appearance: none; position: relative; width: 46px !important; height: 26px !important; margin: 0; border-radius: 13px; background: var(--edge); }
+.expert-switch input::before, .offer .field input::before { content: ""; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--paper); transition: left 0.15s; }
+.expert-switch input:checked, .offer .field input:checked { background: var(--blue); }
+.expert-switch input:checked::before, .offer .field input:checked::before { left: 23px; }
 #result .custom { margin: 0 0 10px; }
 #brief { padding: 16px 18px 24px; }
 #brief.busy { opacity: 0.6; }
@@ -428,7 +438,7 @@ summary { cursor: pointer; font-weight: 600; }
 .touch details[open] > summary::before { rotate: 90deg; }
 .touch :is(.field, .todo label) { min-height: 48px; }
 .touch .field input[type="checkbox"], .touch .todo input { width: 28px; height: 28px; }
-.touch .field .expert-switch input { width: 46px; }
+.touch .field .expert-switch input, .touch .offer .field input { width: 46px; }
 .touch input[type="range"] { height: 48px; margin: 0; }
 .touch input[type="range"]::-webkit-slider-thumb { scale: 1.6; }
 .touch .maplibregl-marker:has(.pin) { padding: 10px; }

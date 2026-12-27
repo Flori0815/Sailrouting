@@ -55,8 +55,17 @@ Zwischen „Wetterweg“ und „Selbst zeichnen“ lässt sich wechseln, ohne ei
 - **Ausweichen:** die Linie anfassen und ziehen, daraus wird ein Punkt. Antippen setzt einen Punkt, ein Tipp auf einen Punkt löscht ihn oder merkt ihn als Ort. Ankunft und Umweg stehen schon beim Ziehen oben im Bild.
 - **Gerechnet** werden nur Zeit, Segel und Fahrt auf eurer Linie, für das Wetter zur jeweiligen Stunde. Der Router sucht keinen neuen Weg. Liegt ein Abschnitt nicht an, rechnet er mit kurzen Schlägen und sagt es.
 - **Rot** heißt: Die Linie führt über Land, Flach oder eine Sperrfläche. Sie wird trotzdem gerechnet, die Entscheidung bleibt bei euch.
-- **Zurück:** Pfeile für Rückgängig und Wiederholen, „Zurück zum Wetterweg“, oder „Wetterweg durch eure Punkte“ für eine neue Suche, die eure Punkte einhält.
+- **Zurück:** Pfeile für Rückgängig und Wiederholen.
 - **Unterwegs:** „Route ändern“ in „Fahrt“ nimmt den Rest der Route ab der eigenen Position. „Diese Route fahren“ übergibt ihn dem Plotter.
+
+**Wetter auffrischen oder neuen Weg suchen?** Eure Linie ändert nur ihr. Wetter, Zeiten und Segel ändern sich von allein. Über dem Ergebnis steht immer, was für eine Linie es ist und wann das Wetter geholt wurde.
+
+| | Linie | Zeiten, Segel, Ankunft |
+|---|---|---|
+| **Wetter auffrischen**, von selbst alle 5 min oder per Knopf | bleibt | neu, mit der Meldung „Neues Wetter: Ankunft 25 min später“ |
+| **Neuen Weg suchen**, nur per Knopf | Vorschlag gestrichelt daneben, mit Vergleich | erst nach „Übernehmen“ |
+
+„Durch unsere Punkte“ hält beim Suchen eure eigenen Punkte ein. „Unsere behalten“ verwirft den Vorschlag. Bekommt eine angepasste Linie ein anderes Ziel, bleibt sie erhalten, und der Weg dorthin kommt als Vorschlag. Ein Wetterweg, den ihr nicht angefasst habt, wird bei anderem Ziel oder anderer Abfahrt gleich neu gesucht.
 
 **Eigene Orte:** Auf der Karte lange drücken (Maus: rechte Taste): „Hier entlang“, „Hier starten“, „Hierhin“ oder „Ort merken“. Gemerkte Orte stehen auf der Karte und in „Von“ und „Nach“. Die Liste zum Umbenennen und Löschen liegt unter „Meine Routen“.
 

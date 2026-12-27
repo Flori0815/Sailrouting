@@ -189,6 +189,7 @@ async function shaped() {
   await page.waitForFunction((t) => document.querySelector("#result strong")?.textContent !== t, weather);
   const [first, longer] = [await memory(page), await total()];
   assert.equal(first.course.points.filter((p) => p.mine).length, 1);
+  assert.match(await page.textContent("#way"), /^Eure Linie, 1 Punkt von euch · Wetter geholt \d\d:\d\d|^Eure Linie, 1 Punkt von euch · Wetter geholt .*\d\d:\d\d/);
   assert.match(await page.textContent("#course .facts"), /^\+.*, \+.* sm zum Wetterweg$/);
 
   // Escape bricht ein Ziehen ab, danach ist alles wie vorher
@@ -230,10 +231,46 @@ async function shaped() {
   await page.fill("#save-name", "Außen herum");
   await page.click("#save");
   await page.locator("#save", { hasText: "Gespeichert" }).waitFor();
-  await page.click("#course >> text=Zurück zum Wetterweg");
+
+  // Neue Vorhersage: Die Linie bleibt Punkt für Punkt, nur Zeiten und Segel ändern sich
+  const line = (await memory(page)).course.points;
+  await page.click("#way >> text=Wetter auffrischen");
+  await page.waitForFunction(() => document.getElementById("toast").textContent.includes("schon die neueste"));
+  await page.route("**/forecast/index.json", async (route) => {
+    const index = await (await route.fetch()).json();
+    index.made += 60;
+    for (const [name, g] of Object.entries(index.grids)) if (name.startsWith("wind")) g.start -= 6 * 3600;
+    await route.fulfill({ json: index });
+  });
+  await page.click("#way >> text=Wetter auffrischen");
+  await page.waitForFunction(() => /Neues Wetter: Ankunft (bleibt gleich|.* (früher|später))/.test(document.getElementById("way").textContent), null, { timeout: 60_000 });
+  assert.deepEqual((await memory(page)).course.points, line);
+  await picture(page, "neues-wetter");
+  await page.unroute("**/forecast/index.json");
+
+  // Neuer Weg: erst als Vorschlag daneben, „Unsere behalten“ ändert nichts
+  await page.click("#way >> text=Neuen Weg suchen");
+  await page.waitForSelector(".offer >> text=Übernehmen", { timeout: 60_000 });
+  assert.deepEqual((await memory(page)).course.points, line);
+  await picture(page, "neuer-weg");
+  await page.click(".offer >> text=Unsere behalten");
+  assert.deepEqual((await memory(page)).course.points, line);
+  await page.click("#way >> text=Neuen Weg suchen");
+  await page.waitForSelector(".offer >> text=Übernehmen", { timeout: 60_000 });
+  await page.click(".offer >> text=Durch unsere Punkte");
+  await page.waitForFunction(() => document.querySelector(".offer input")?.checked && !document.querySelector(".offer").textContent.includes("Sucht"), null, { timeout: 60_000 });
+  await page.click(".offer >> text=Durch unsere Punkte");
+  await page.waitForSelector(".offer >> text=Übernehmen", { timeout: 60_000 });
+  await page.click(".offer >> text=Übernehmen");
   await page.waitForSelector("#course", { state: "hidden" });
+  assert.equal((await memory(page)).course, null);
   await page.waitForFunction(() => document.querySelector("#result strong"), null, { timeout: 60_000 });
   await page.locator("#save", { hasText: "Aktualisieren" }).waitFor();
+  // Auch ein Wetterweg, den niemand angefasst hat, verschiebt sich nicht ungesehen. Die Seite sieht selbst nach
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.locator("#way", { hasText: /Wetterweg, gesucht .*Neues Wetter/s }).waitFor({ timeout: 60_000 });
+  assert.ok((await memory(page)).course.held);
+  assert.equal(await page.locator("#course").isVisible(), false);
   await page.click("#source >> text=Meine Routen");
   await page.click("#saved >> text=Außen herum");
   await page.click("#saved >> text=Öffnen");
@@ -245,8 +282,12 @@ async function shaped() {
   await page.locator(".place").click();
   await page.click(".menu >> text=Hierhin");
   await page.waitForFunction(() => document.querySelectorAll("#points select")[1].selectedOptions[0].textContent === "Tonne <5>");
-  assert.equal((await memory(page)).course, null);
   assert.equal(await page.inputValue("#save-name"), "", "Anderes Ziel, andere Route");
+  // Auch ein neues Ziel wirft die eigene Linie nicht weg, der Weg dorthin kommt als Vorschlag
+  assert.deepEqual((await memory(page)).course.points.slice(0, -1), first.course.points.slice(0, -1));
+  await page.waitForSelector(".offer >> text=Übernehmen", { timeout: 60_000 });
+  await page.click(".offer >> text=Übernehmen");
+  await page.waitForSelector("#course", { state: "hidden" });
   await page.click("#source >> text=Meine Routen");
   await page.locator("#places-box summary").click();
   await page.locator("#places li button").last().click();
