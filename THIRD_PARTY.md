@@ -2,6 +2,7 @@
 
 - **Karte und Tiefen:** [freenauticalchart.net](https://freenauticalchart.net/), Vektorkarten CC0, aus Daten des Bundesamts für Seeschifffahrt und Hydrographie (BSH). `data/chart.bin.gz` ist daraus gerechnet.
 - **Strom:** Data provided by BSH, CC BY 4.0. Umgerechnet auf Stunden und gerundet.
+- **Wasserstand:** Data provided by BSH, CC BY 4.0. Auf Kartennull und halbe Stunden umgerechnet, ohne Gewähr.
 - **Wind und Wellen:** Deutscher Wetterdienst (ICON-D2, ICON-EU, CWAM, EWAM, GWAM), CC BY 4.0. Umgerechnet auf ein regelmäßiges Gitter und gerundet.
 - **Seewetterbericht und Warnungen:** Deutscher Wetterdienst, CC BY 4.0, im Wortlaut, nach Gebieten ausgewählt.
 - **Karte außerhalb:** © OpenStreetMap-Mitwirkende, ODbL.

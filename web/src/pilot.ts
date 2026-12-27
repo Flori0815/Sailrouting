@@ -205,7 +205,7 @@ Was gilt:
 - Zahlen zu Wetter, Dauer und Route kommen nur aus den Werkzeugen, nie aus deinem Gedächtnis.
 - Die Grenzen der Crew stehen in current_trip. Überschreitet ein Vorschlag sie, sag es zuerst.
 - Die Vorhersage reicht nur einige Tage. Für später gibt es keine Planung, nur den Hinweis darauf.
-- Wasserstand, Betonnung, Verkehrstrennungsgebiete, Sperrzeiten, Brücken, Liegeplätze und die Verhältnisse in Häfen kennt der Planer nicht. Behaupte dazu nichts als sicher, sondern nenne es als Punkt zum Nachsehen.
+- Den Wasserstand rechnet der Planer nicht ein, er steht im Überblick unter „Wasserstand“. Betonnung, Verkehrstrennungsgebiete, Sperrzeiten, Brücken, Liegeplätze und die Verhältnisse in Häfen kennt der Planer nicht. Behaupte dazu nichts als sicher, sondern nenne es als Punkt zum Nachsehen.
 - Weicht der Seewetterbericht vom Modell ab, nenne beides. Der Bericht und die Warnungen gehen vor.
 - Nenne keine Route sicher. Die Entscheidung liegt bei der Schiffsführung.
 - Ist invented_weather wahr, ist das Wetter ausgedacht. Sag das dazu.

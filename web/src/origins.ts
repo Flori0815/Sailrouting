@@ -114,7 +114,7 @@ export function origins(k: Known): Origin[] {
   grid("wind", "Wind und Böen", "Deutscher Wetterdienst, ICON-D2 (2 km, 48 h), danach ICON-EU (7 km)", "wind_near", "wind_far", 9 * H, 18 * H, "Alle 3 h ein neuer Lauf. Er rechnet gut 2 h, darum ist auch der neueste schon ein paar Stunden alt. Gewitterböen trifft kein Modell genau.");
   grid("waves", "Wellen", "Deutscher Wetterdienst, CWAM (900 m) und EWAM (5 km), danach GWAM", "waves_near", "waves_far", 20 * H, 30 * H, "Zwei Läufe am Tag. Angegeben ist die kennzeichnende Höhe; einzelne Wellen werden fast doppelt so hoch.");
   const stream = ["current_wb", "current_db", "current_far"].find((n) => k.forecast?.grids[n]) ?? "current_wb";
-  grid("current", "Strom", "Bundesamt für Seeschifffahrt und Hydrographie", stream, "current_far", 14 * H, 26 * H, "Oberflächenstrom, zwei Läufe am Tag. Das Alter zählt ab dem Abholen, den Lauf nennt die Datei nicht.", ["Abgeholt", k.forecast?.made ?? k.now]);
+  grid("current", "Strom", "Bundesamt für Seeschifffahrt und Hydrographie", stream, "current_far", 14 * H, 26 * H, "Oberflächenstrom, zwei Läufe am Tag. Es gilt immer das feinste Modell, das am Ort rechnet: Elbe bis Hamburg 90 m (2 Tage), deutsche Küste, Belte und westliche Ostsee 900 m, sonst 5 km. An den Rändern gehen sie ineinander über. Das Alter zählt ab dem Abholen, den Lauf nennt die Datei nicht.", ["Abgeholt", k.forecast?.made ?? k.now]);
 
   const texts = k.forecast?.reports ?? {};
   const issued = Object.values(texts).map((r) => r.issued);
@@ -124,6 +124,13 @@ export function origins(k: Known): Origin[] {
     now: report ? from + offline : "Fehlt im letzten Paket",
     age: issued.length ? k.now - Math.max(...issued) : null, since: "Ausgabe", state: report ? rate(k.now - Math.max(...issued), 7 * H, 13 * H) : "off",
     note: "Von Menschen geschrieben. Er geht vor, wenn das Modell etwas anderes sagt. Neue Ausgaben erscheinen etwa alle 3 h; eine Warnung kann inzwischen neuer sein.",
+  });
+
+  const levels = k.forecast?.levels;
+  out.push({
+    id: "levels", group: "Wetter", name: "Wasserstand", maker: "Bundesamt für Seeschifffahrt und Hydrographie", path: ["Pegel", "BSH", ...way.slice(1)],
+    now: levels ? from + offline : "Fehlt im letzten Paket", age: levels ? k.now - levels.made : null, since: "Abgeholt", state: levels ? rate(k.now - levels.made, 9 * H, 18 * H) : "off",
+    note: "Gemessen und vorhergesagt an den Pegeln der deutschen Küste, mit Windstau. Die Routensuche rechnet nicht damit, sie nimmt die Tiefen der Karte.",
   });
 
   // Karten

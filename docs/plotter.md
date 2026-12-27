@@ -62,6 +62,8 @@ Oben rechts steht immer, wie alt Wetter, GPS und Karte sind. Antippen zeigt zu j
 
 **Expertenmodus:** Schalter unten in „Planen“ und in „Boot“, je Gerät gemerkt. Er zeigt zusätzlich Zwischenpunkte für die Suche, alle Punkte der Route mit Koordinaten zum Eintippen, eigene Grenzen, Sperrflächen, Wetterebenen, Isochronen, alle Messwerte, Polare, GPX, erfundenes Wetter und die ganze Einrichtung. Eigene Grenzen und Sperrflächen gelten auch ohne ihn weiter; dann steht es beim Ergebnis dabei.
 
+**Wasserstand:** Im Überblick steht für Ablegen, Zwischenpunkte und Ankunft, um wie viel das Wasser dann höher oder niedriger steht als in der Seekarte, nach dem nächsten Pegel des BSH (höchstens 8 sm entfernt). Ab 20 cm darunter ist es rot. Antippen zeigt Kurve, Hoch- und Niedrigwasser und den Wortlaut der Vorhersage, „Alle Pegel“ die übrigen. Das kommt mit der Vorhersage und bleibt ohne Internet erhalten. Dänische Häfen fehlen dort.
+
 **Abschnitt im SailSim:** Im Überblick steht unter „Schlag für Schlag“ zu jedem Abschnitt „Ansehen“. Der [SailSim](https://flori0815.github.io/SailSim/) zeigt dann Wind, Wellen und Strom wie vorhergesagt und das Boot mit den geplanten Segeln, daneben Fahrt und Krängung aus Plan und Simulation. Von dort geht es zum nächsten Abschnitt oder in die Böe. An Bord läuft er ohne Internet: Er kommt mit dem Paket, nur die Segeltabellen der ORC holt der Pi beim ersten Mal selbst von der Quelle (Rechte unklar, darum nicht im Paket). Neue Fassungen des SailSim kommen spätestens nach einem Tag mit dem nächsten Update. Unter Motor zeigt er das Boot unter Segeln, einen Motor kennt er nicht.
 
 ## Daten verteilen

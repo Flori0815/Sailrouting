@@ -1,6 +1,7 @@
 import init, { Router } from "./pkg/router.js";
+import { needed } from "./detail.ts";
 import { flatten, invent, type Layer, type Play } from "./weather.ts";
-import type { Answer, ForecastIndex, Job } from "./types.ts";
+import type { Answer, ForecastIndex, Grid, Job } from "./types.ts";
 
 const base = new URL("../", self.location.href);
 const answer = (a: Answer) => postMessage(a);
@@ -22,6 +23,18 @@ async function unzip(path: string): Promise<Uint8Array> {
 
 const text = async (path: string) => new TextDecoder().decode(await load(path));
 
+/** Raster in den Router geben; bei erfundenem Strom bleibt davon nur, wo Wasser ist */
+async function add(router: Router, name: string, grid: Grid, play: Play | null): Promise<Grid> {
+  let layer: Layer = { meta: grid, data: await unzip(`forecast/${name}.bin.gz`) };
+  if (play && play.current !== "forecast") layer = flatten(play, layer);
+  router.add(name, JSON.stringify(layer.meta), layer.data);
+  return layer.meta;
+}
+
+/** Feine Raster, die noch nicht geladen sind */
+let open: Record<string, Grid> = {};
+let detail: (names: string[]) => Promise<void> = async () => {};
+
 async function start(play: Play | null): Promise<Router> {
   const [, polar, meta, chart, index] = await Promise.all([init(), text("data/polar.json"), text("data/chart.json"), unzip("data/chart.bin.gz"), text("forecast/index.json")]);
   const router = new Router(polar, meta, chart);
@@ -29,12 +42,21 @@ async function start(play: Play | null): Promise<Router> {
   const made: Record<string, Layer> = play ? invent(play) : {};
   if (play) forecast.grids = Object.fromEntries(Object.entries(forecast.grids).filter(([name]) => name.startsWith("current")));
   await Promise.all(
-    Object.entries(forecast.grids).map(async ([name, grid]) => {
-      let layer: Layer = { meta: grid, data: await unzip(`forecast/${name}.bin.gz`) };
-      if (play && play.current !== "forecast") layer = flatten(play, layer);
-      router.add(name, JSON.stringify(layer.meta), layer.data);
-    }),
+    Object.entries(forecast.grids)
+      .filter(([, grid]) => !grid.detail)
+      .map(([name, grid]) => add(router, name, grid, play)),
   );
+  open = Object.fromEntries(Object.entries(forecast.grids).filter(([, grid]) => grid.detail));
+  const loading = new Map<string, Promise<void>>();
+  detail = async (names) => {
+    const work = (name: string) =>
+      add(router, name, forecast.grids[name], play).then(
+        () => void delete open[name],
+        // Dann gilt das gröbere, und die nächste Anfrage versucht es wieder
+        (e) => void (loading.delete(name), console.warn(`${name}: ${e}`)),
+      );
+    await Promise.all(names.map((n) => loading.get(n) ?? (loading.set(n, work(n)), loading.get(n)!)));
+  };
   for (const [name, { meta, data }] of Object.entries(made)) {
     router.add(name, JSON.stringify(meta), data);
     forecast.grids[name] = meta;
@@ -56,6 +78,9 @@ self.onmessage = async ({ data }: MessageEvent<Job | Play | null>) => {
   const r = await router.catch(() => null);
   if (!r || !data || !("id" in data)) return;
   if (data.kind === "field") {
+    // In der Übersicht reicht das grobe Raster, erst nah dran lohnt das feine
+    const fine = needed(open, data.places, 6);
+    if (fine.length) await detail(fine);
     answer({ id: data.id, kind: "field", values: r.field(data.places, data.time) });
     return;
   }
@@ -64,6 +89,8 @@ self.onmessage = async ({ data }: MessageEvent<Job | Play | null>) => {
     answer({ id: data.id, kind: "target", target: JSON.parse(r.target(w.tws, w.gust, w.twa, w.hs, w.tp, w.waves, JSON.stringify(w.limits))) });
     return;
   }
+  const fine = needed(open, data.request.points.flatMap((p) => [p.lat, p.lon]));
+  if (fine.length) await detail(fine);
   try {
     answer({ id: data.id, kind: "plan", plan: JSON.parse(r.plan(JSON.stringify(data.request))) });
   } catch (e) {
