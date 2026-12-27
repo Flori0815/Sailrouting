@@ -6,7 +6,9 @@ import { $, attempt, button, make, renew } from "./dom.ts";
 import { circle, dot, line, marker, spot, type Feature, type Sheet } from "./map.ts";
 import { ago, type Sensors } from "./origins.ts";
 import { at, bearing, duration, number, onDay, SAILS } from "./plan.ts";
+import type { Stop } from "./schedule.ts";
 import { api } from "./sync.ts";
+import { startVoyage } from "./voyage.ts";
 import type { Pos, Settings, Target } from "./types.ts";
 
 type Value = number | null;
@@ -37,7 +39,7 @@ export interface Snapshot {
   gpsTime: boolean;
   values: { pos: Pos | null; depthFrom: "surface" | "keel" | "sensor" } & Record<"sog" | "cog" | "heading" | "compass" | "stw" | "depth" | "awa" | "aws" | "twa" | "tws" | "twd" | "waterTemp" | "log" | "trip", Value>;
   steer: { name: string; leg: number; count: number; target: Pos; bearing: number; distance: number; xte: number; vmg: Value; rest: number; arrival: Value } | null;
-  route: { name: string; points: Pos[]; leg: number } | null;
+  route: { name: string; points: Pos[]; leg: number; stops: Stop[]; done: boolean } | null;
   anchor: { pos: Pos; radius: number } | null;
   anchorDistance: Value;
   mob: { pos: Pos; time: number } | null;
@@ -166,6 +168,8 @@ export function startLive({ sheet, client, settings, active, explain, adjust, sw
     );
   }
 
+  const voyage = startVoyage({ client, settings }, () => last);
+
   // Zeichnen
 
   function draw() {
@@ -229,6 +233,8 @@ export function startLive({ sheet, client, settings, active, explain, adjust, sw
       gauge("Scheinbar", show(v?.aws, 0), "kn", v?.awa != null ? `${number(Math.abs(v.awa))}° ${v.awa < 0 ? "Bb" : "Stb"}` : "", "apparent"),
       gauge("Wasser", show(v?.waterTemp), "°C", "", "water"),
     ];
+    const lead = voyage.line();
+    const arrival = voyage.arrival() ?? s?.arrival;
     const next = s
       ? make(
           "section",
@@ -236,12 +242,13 @@ export function startLive({ sheet, client, settings, active, explain, adjust, sw
           make("small", { textContent: `Zum Wegpunkt ${s.leg + 1} von ${s.count}` }),
           make("div", {}, make("strong", { textContent: bearing(s.bearing) }), make("span", { textContent: miles(s.distance) })),
           make("p", { className: Math.abs(s.xte) > 0.1 ? "off" : "", textContent: Math.abs(s.xte) < 0.005 ? "Auf der Linie" : `${miles(Math.abs(s.xte))} neben der Linie, nach ${s.xte > 0 ? "Bb" : "Stb"} steuern` }),
-          make("p", {}, "Am Ziel ", make("b", { textContent: s.arrival ? at(s.arrival) : "–" }), `, noch ${miles(s.rest)}${s.arrival && last ? `, ${duration(s.arrival - last.time)}` : ""}`),
+          make("p", {}, "Am Ziel ", make("b", { textContent: arrival ? at(arrival) : "–" }), `, noch ${miles(s.rest)}${arrival && last && arrival > last.time ? `, ${duration(arrival - last.time)}` : ""}`),
         )
       : "";
     const advice = target?.sail ? make("p", { className: "advice" }, "Segel: ", make("b", { textContent: SAILS[target.sail]?.name ?? target.sail }), ...(expert() ? [make("br"), `Polare ${number(target.speed, 1)} kn, Lage ${number(target.heel)}°${good !== null ? `, ihr fahrt ${good}\u00a0%` : ""}`] : [])) : "";
     renew(
       $("live"),
+      ...(lead ? [lead] : []),
       ...(next ? [next] : []),
       rose(v?.awa ?? null, v?.aws ?? null, v?.twa ?? null),
       make("div", { className: "gauges" }, ...first, ...(more ? rest : [])),

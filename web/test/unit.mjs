@@ -9,6 +9,7 @@ import { fromLink, toLink } from "../src/link.ts";
 import { digest, origins } from "../src/origins.ts";
 import { along, areas, passages } from "../src/report.ts";
 import { blocked, judge, nights, refuges, sun } from "../src/trip.ts";
+import { ahead, rows, signed, stopsOf, verdict } from "../src/schedule.ts";
 import { back, identity, latest, matches, monthOf, newest, outline } from "../src/routes.ts";
 import { needed } from "../src/detail.ts";
 import { height, nearest, stops, words } from "../src/levels.ts";
@@ -371,4 +372,25 @@ test("Wasserstand", () => {
   assert.equal(nearest(l, { lat: 54.4, lon: 10.2 }).gauge.id, "kiel");
   const [a, b] = stops(l, { names: ["Kiel", "Bornholm"], points: [{ lat: 54.4, lon: 10.2 }, { lat: 55.1, lon: 14.7 }], plan: { departure: 900, arrival: 6000, samples: [] } });
   assert.deepEqual([a.gauge.id, a.height.cm, b.gauge, b.height], ["kiel", -35, null, null]);
+});
+
+test("Fahrplan: geplant, gefahren, erwartet", () => {
+  const p = [10, 10.1, 10.2, 10.3].map((lon) => ({ lat: 54.5, lon }));
+  const sample = (i, time, sail, gust = 15) => ({ pos: p[i], time, sail, gust, knot: true, twa: 90, heading: 90 });
+  const plan = { departure: 1000, arrival: 4000, path: p, samples: [sample(0, 1000, "voll"), sample(1, 2000, "reff1"), sample(2, 3000, "reff1")] };
+  const stops = stopsOf(plan, [], p, true);
+  assert.deepEqual(stops.map((s) => [s.due, s.sail, s.real]), [[1000, null, null], [2000, "voll", null], [3000, "reff1", null], [4000, "reff1", null]]);
+  assert.deepEqual(stopsOf(null, [], p, true).map((s) => s.due), [null, null, null, null]);
+
+  // Auf dem zweiten Abschnitt, neu gerechnet ab der eigenen Position
+  [stops[0].real, stops[1].real] = [1300, 2500];
+  const own = { lat: 54.5, lon: 10.15 };
+  const rest = [own, p[2], p[3]];
+  const now = { departure: 3000, arrival: 4900, path: rest, samples: [{ ...sample(0, 3000, "reff2_fock60", 30), pos: own }, sample(2, 3600, "reff1")] };
+  const list = rows(stops, 2, ahead(now, rest));
+  assert.deepEqual(list.map((r) => [r.state, r.time, r.late]), [["done", 1300, 300], ["done", 2500, 500], ["now", 3600, 600], ["next", 4900, 900]]);
+  assert.deepEqual([list[2].sail, list[2].planned, list[2].gust], ["reff2_fock60", "reff1", 30]);
+  // Ohne Vorhersage bleiben die gefahrenen Zeiten
+  assert.deepEqual(rows(stops, 2, []).map((r) => r.time), [1300, 2500, null, null]);
+  assert.deepEqual([verdict(900), verdict(-900), verdict(100), signed(900), signed(-900), signed(20)], ["15 min hinter Plan", "15 min vor Plan", "Im Plan", "+15 min", "−15 min", "±0"]);
 });

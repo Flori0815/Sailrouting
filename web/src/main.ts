@@ -84,9 +84,9 @@ const planner = startPlanner({
   here: () => live?.here() ?? null,
   practice: () => live?.practice() ?? false,
   drive: board
-    ? async (name, list, under) => {
-        // Von unterwegs: Der erste Punkt liegt schon im Kielwasser
-        await api("route", "PUT", { name, points: list, ...(under && list.length > 1 ? { leg: 1, from: live?.here() ?? list[0] } : {}) });
+    ? async (name, list, under, stops) => {
+        // Von unterwegs: Der erste Punkt liegt schon im Kielwasser, der Fahrplan vom Ablegen gilt weiter
+        await api("route", "PUT", { name, points: list, ...(under && list.length > 1 ? { change: true, leg: 1, from: live?.here() ?? list[0] } : { stops }) });
         go("drive");
       }
     : null,

@@ -26,7 +26,7 @@ Fünf Ansichten, in der Reihenfolge eines Törns, an Bord und auf der Homepage g
 |---|---|
 | **Planen** | Route wählen: „Wetterweg“, „Selbst zeichnen“ oder „Meine Routen“. Der Router sagt sofort, ob der Törn in euren Grenzen liegt. „Abfahrten vergleichen“ sucht die beste Zeit |
 | **Überblick** | Die ganze Vorbereitung auf einer Seite: Wetter unterwegs, Seewetterbericht, Licht, Häfen am Weg, Liste zum Abhaken. Auch zum Drucken |
-| **Fahrt** | Nur an Bord: nächster Wegpunkt, Wind, vier große Werte, Karte |
+| **Fahrt** | Nur an Bord: ob ihr im Plan seid, nächster Wegpunkt, Wind, vier große Werte, Karte |
 | **Logbuch** | Eintragen und nachlesen |
 | **Boot** | Herkunft aller Daten, Expertenmodus |
 
@@ -66,6 +66,13 @@ Zwischen „Wetterweg“ und „Selbst zeichnen“ lässt sich wechseln, ohne ei
 | **Neuen Weg suchen**, nur per Knopf | Vorschlag gestrichelt daneben, mit Vergleich | erst nach „Übernehmen“ |
 
 „Durch unsere Punkte“ hält beim Suchen eure eigenen Punkte ein. „Unsere behalten“ verwirft den Vorschlag. Bekommt eine angepasste Linie ein anderes Ziel, bleibt sie erhalten, und der Weg dorthin kommt als Vorschlag. Ein Wetterweg, den ihr nicht angefasst habt, wird bei anderem Ziel oder anderer Abfahrt gleich neu gesucht.
+
+**Sind wir im Plan?** Nach „Diese Route fahren“ steht oben in „Fahrt“ ein Satz: „12 min hinter Plan, Ankunft 18:42 statt 18:30“. Ein Tipp zeigt alle Abschnitte.
+
+- **Plan** ist der Stand beim Ablegen. Er bleibt, auch wenn neues Wetter kommt oder ihr die Route unterwegs ändert. An Punkten, die dabei dazukommen, gibt es keine geplante Zeit. „Ab hier neu vergleichen“ nimmt den jetzigen Stand als neuen Plan.
+- **Jetzt** ist für erledigte Abschnitte die Uhrzeit, zu der das Boot wirklich da war. Für den Rest rechnet der Router alle 2 min ab eurer Position mit dem neuesten Wetter. Dabei steht nur, was anders wird: andere Segel als geplant, Böen über eurer Windgrenze, Ankunft im Dunkeln.
+- Unter 3 min Unterschied heißt „Im Plan“, genauer sind Vorhersage und Polare nicht.
+- Der Fahrplan liegt auf dem Pi: Alle Geräte zeigen dasselbe, auch nach einem Neustart. Am Ziel oder mit „Route beenden“ kommt der Vergleich ins Logbuch.
 
 **Eigene Orte:** Auf der Karte lange drücken (Maus: rechte Taste): „Hier entlang“, „Hier starten“, „Hierhin“ oder „Ort merken“. Gemerkte Orte stehen auf der Karte und in „Von“ und „Nach“. Die Liste zum Umbenennen und Löschen liegt unter „Meine Routen“.
 

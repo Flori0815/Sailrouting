@@ -231,6 +231,20 @@ body:not(.browsing) #library, .drawing #points, .drawing #add { display: none; }
 .gauge { padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; font-variant-numeric: tabular-nums; min-width: 0; text-align: left; }
 .gauge span, .gauge small { display: block; font-size: 11.5px; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gauge strong { font-size: 27px; line-height: 1.15; white-space: nowrap; }
+button.lead { display: grid; gap: 1px; width: 100%; margin-bottom: 8px; padding: 9px 12px; text-align: left; font-variant-numeric: tabular-nums; }
+.lead b { font-size: 18px; }
+.voyage p.lead { display: flex; flex-wrap: wrap; gap: 2px 14px; align-items: baseline; margin: 0 0 10px; }
+.voyage p.lead b { font-size: 24px; }
+.voyage table { font-size: 16px; }
+.voyage th:nth-child(n + 3), .voyage td:nth-child(n + 3) { text-align: right; padding-left: 12px; }
+.voyage td { padding: 10px 6px 10px 0; }
+.voyage tbody tr { cursor: default; }
+.voyage tr.done { color: var(--soft); }
+.voyage tr.now { background: var(--pick); font-weight: 600; }
+.voyage tr:not(.now):hover { background: none; }
+.voyage td small { display: block; color: var(--warn); font-weight: 600; }
+.voyage td.late { color: var(--bad); font-weight: 600; }
+.warn { color: var(--warn); font-weight: 600; }
 .next { margin-bottom: 8px; padding: 8px 12px; border-radius: 8px; background: var(--blue); color: #fff; font-variant-numeric: tabular-nums; }
 .next small { font-size: 12.5px; }
 .next div { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
