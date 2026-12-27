@@ -310,6 +310,7 @@ input[type="range"] { width: 100%; margin: 2px 0 0; accent-color: var(--blue); }
 #hint { color: var(--blue); }
 .field { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
 .field input:not([type="checkbox"]) { width: 96px; }
+.field input[type="date"] { width: 150px; }
 .field #departure { width: 220px; }
 .field small { display: block; color: var(--soft); font-size: 12.5px; }
 .field input[type="checkbox"] { width: 20px; height: 20px; flex: none; }

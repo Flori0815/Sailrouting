@@ -27,7 +27,9 @@ export interface Trip {
   forecast: ForecastIndex | null;
   /** Bis hier reichen Wind, Wellen und Strom gemeinsam */
   end: number;
+  /** Nicht die Vorhersage: erfunden oder, mit `past`, von einem vergangenen Tag („12. Juli 2024“) */
   invented: boolean;
+  past?: string | null;
 }
 
 export const miles = (a: Pos, b: Pos) => Math.hypot(b.lat - a.lat, (b.lon - a.lon) * Math.cos((a.lat * Math.PI) / 180)) * 60;

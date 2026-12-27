@@ -111,7 +111,9 @@ Tagfahrzeiten, Liegeplätze und Funk stammen aus dem [Merkblatt der GDWS](https:
 
 Oben rechts steht immer, wie alt Wetter, GPS und Karte sind. Antippen zeigt zu jeder Angabe Urheber, Weg, Alter und Grenzen. In „Fahrt“ geht das auch mit einem Tipp auf den Wert.
 
-**Expertenmodus:** Schalter unten in „Planen“ und in „Boot“, je Gerät gemerkt. Er zeigt zusätzlich Zwischenpunkte für die Suche, alle Punkte der Route mit Koordinaten zum Eintippen, eigene Grenzen, Sperrflächen, Wetterebenen, Isochronen, alle Messwerte, Polare, GPX, erfundenes Wetter und die ganze Einrichtung. Eigene Grenzen und Sperrflächen gelten auch ohne ihn weiter; dann steht es beim Ergebnis dabei.
+**Expertenmodus:** Schalter unten in „Planen“ und in „Boot“, je Gerät gemerkt. Er zeigt zusätzlich Zwischenpunkte für die Suche, alle Punkte der Route mit Koordinaten zum Eintippen, eigene Grenzen, Sperrflächen, Wetterebenen, Isochronen, alle Messwerte, Polare, GPX, vergangenes oder erfundenes Wetter und die ganze Einrichtung. Eigene Grenzen und Sperrflächen gelten auch ohne ihn weiter; dann steht es beim Ergebnis dabei.
+
+**Vergangenes Wetter:** Im Expertenmodus lässt sich unter „Anderes Wetter“ ein Tag seit 1950 wählen, etwa „Heute vor einem Jahr“. Der Törn rechnet dann mit dem Wind und den Wellen von damals, ohne Strom. Ein gelbes Schild auf der Karte nennt den Tag, „Diese Route fahren“ ist so lange aus. Das braucht Internet.
 
 **Wasserstand:** Im Überblick steht für Ablegen, Zwischenpunkte und Ankunft, um wie viel das Wasser dann höher oder niedriger steht als in der Seekarte, nach dem nächsten Pegel des BSH (höchstens 8 sm entfernt). Ab 20 cm darunter ist es rot. Antippen zeigt Kurve, Hoch- und Niedrigwasser und den Wortlaut der Vorhersage, „Alle Pegel“ die übrigen. Das kommt mit der Vorhersage und bleibt ohne Internet erhalten. Dänische Häfen fehlen dort.
 

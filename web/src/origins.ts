@@ -52,6 +52,7 @@ export interface Known {
   sensors: Sensors | null;
   forecast: ForecastIndex | null;
   invented: boolean;
+  past?: string | null;
   /** Stand der Tiefenkarte, JJJJ-MM-TT */
   depths: string | null;
   sync: { on: boolean; good: number | null; error: string | null };
@@ -104,7 +105,15 @@ export function origins(k: Known): Origin[] {
     const f = k.forecast;
     const g = f?.grids[near] ?? f?.grids[far];
     const base = { id, group: "Wetter" as const, name, maker, path: way, note };
-    if (k.invented) return out.push({ ...base, maker: "Erfunden, unter „Wetter erfinden“", path: ["dieser Bildschirm"], now: "Ausgedacht zum Üben, gilt nicht", age: null, since: "", state: "bad" });
+    if (k.past) {
+      const made: Record<string, [string, string]> = {
+        wind: ["Open-Meteo aus Modellen von ECMWF", "Nachgerechnet aus Messungen und Modell. Ab 2017 Maschen von 9 km, davor 25 km"],
+        waves: ["Open-Meteo aus Modellen der Wetterdienste und ERA5", "Ab 2022 Maschen von 5 bis 25 km, davor 50 km, in engen Gewässern dann nur ein Anhalt"],
+        current: ["Fehlt", "Vergangenen Strom gibt es im Archiv nicht. Die Route rechnet ohne; in Elbe und Nordsee stimmen die Zeiten deshalb nicht"],
+      };
+      return out.push({ ...base, maker: made[id][0], path: ["Archiv von Open-Meteo", "dieser Bildschirm"], now: `Wetter vom ${k.past}, keine Vorhersage`, note: made[id][1], age: null, since: "", state: "bad" });
+    }
+    if (k.invented) return out.push({ ...base, maker: "Erfunden, unter „Anderes Wetter“", path: ["dieser Bildschirm"], now: "Ausgedacht zum Üben, gilt nicht", age: null, since: "", state: "bad" });
     if (!g) return out.push({ ...base, now: f ? "Fehlt im letzten Paket" : "Noch nicht geladen", age: null, since: "", state: "off" });
     const [since, start] = clock ?? ["Rechenlauf", g.start];
     const age = k.now - start;
@@ -187,7 +196,8 @@ export function digest(list: Origin[], board: boolean): { name: string; text: st
   const line = (name: string, o: Origin, text = o.age === null ? STATES[o.state] : ago(o.age)) => ({ name, text, state: o.state, id: o.id });
   const wind = list.find((o) => o.id === "wind")!;
   const weather = worst(["wind", "waves", "current"]);
-  const out = [weather.state === "good" ? line("Wetter", wind) : line(weather.id === "wind" ? "Wetter" : weather.name, weather)];
+  const other = wind.maker.startsWith("Erfunden") ? "erfunden" : wind.path[0].startsWith("Archiv") ? "von damals" : null;
+  const out = [other ? line("Wetter", wind, other) : weather.state === "good" ? line("Wetter", wind) : line(weather.id === "wind" ? "Wetter" : weather.name, weather)];
   if (board) {
     const gps = list.find((o) => o.id === "position");
     if (gps) out.push(line("GPS", gps, gps.now.startsWith("Simulation") ? "Simulation" : undefined));

@@ -184,6 +184,21 @@ async function run() {
   const set = await depth.locator("input").inputValue();
   assert.ok(await page.evaluate((v) => Object.values(localStorage).some((t) => t.includes(`"depth":${v}`)), Number(set)), "Die Grenze gilt");
 
+  // Vergangenes Wetter: Tag aus vielen Jahren, ohne das Fenster des Browsers
+  await go("plan");
+  await page.evaluate(() => (document.querySelector("#invent").open = true));
+  const day = page.locator("#play input[type=date]");
+  const last = await day.inputValue();
+  await day.tap();
+  await page.locator("dialog.choose >> text=− Jahr").tap();
+  await page.locator("dialog.choose >> text=+ Jahr").tap();
+  await page.locator("dialog.choose >> text=+ Tag").tap();
+  await page.locator("dialog.choose >> text=− Jahr").tap();
+  await sizes("Tag wählen");
+  await picture("tag");
+  await page.locator("dialog.choose >> text=Übernehmen").tap();
+  assert.equal(await day.inputValue(), `${last.slice(0, 4) - 1}${last.slice(4)}`);
+
   // Nichts führt aus der Seite hinaus
   const pages = context.pages().length;
   await page.locator(".maplibregl-ctrl-attrib a").first().tap();

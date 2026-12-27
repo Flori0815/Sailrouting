@@ -20,7 +20,8 @@ import { blocked, besides, judge, miles, VERDICTS, type Trip } from "./trip.ts";
 import { assess } from "./rating.ts";
 import { chip, depth, scale } from "./scale.ts";
 import { along } from "./report.ts";
-import { KINDS, SCENARIO, surprise, type Play, type Scenario } from "./weather.ts";
+import { covers, FIRST, latest, midnight, recall } from "./past.ts";
+import { isPast, KINDS, SCENARIO, surprise, type Scenario, type Stage } from "./weather.ts";
 import { LocalStore, newId, type SavedRoute, type Store } from "./sync.ts";
 import type { ForecastIndex, Plan, Pos, Request, Settings } from "./types.ts";
 
@@ -93,9 +94,10 @@ const editing = () => editable() && !browsing;
 const drawn = () => !!store.course?.drawn;
 /** Linie der Crew. Ein Wetterweg, den nur neues Wetter eingefroren hat, ist keine */
 const edited = () => (store.course && !store.course.held ? store.course : null);
-/** Rechnet mit der Vorhersage oder mit erfundenem Wetter */
+/** Rechnet mit der Vorhersage, mit erfundenem oder mit vergangenem Wetter */
 let client = real;
-let play: Play | null = null;
+let play: Stage | null = null;
+const past = () => (isPast(play) ? play : null);
 let forecast: ForecastIndex | null = null;
 let forecastEnd = 0;
 /** So weit reichen Wind, Wellen und Strom gemeinsam */
@@ -243,6 +245,10 @@ function departTo(t: number) {
   if (store.course?.held) store.course = null;
   departure = t;
   when.value = local(t);
+  // Beim Rückblick zählt der Tag, der im Feld steht
+  const p = past();
+  const day = local(t).slice(0, 10);
+  if (p && (t < p.start || t > p.start + 86_400) && day >= FIRST && day <= latest(Date.now())) return void lookBack(day);
   calculate();
 }
 
@@ -312,6 +318,7 @@ const trip = (): Trip => ({
   forecast,
   end: dataEnd,
   invented: play !== null,
+  past: past()?.name ?? null,
 });
 let comparing = 0;
 
@@ -380,7 +387,7 @@ function drawWay() {
   if (box.hidden) return;
   const own = c?.points.filter((p, i) => p.mine && i && i < c.points.length - 1).length ?? 0;
   const line = !c ? "Wetterweg" : c.held ? `Wetterweg, gesucht ${at(c.held)}` : c.drawn ? "Selbst gezeichnet" : own ? `Eure Linie, ${own} ${own === 1 ? "Punkt" : "Punkte"} von euch` : "Eure Linie";
-  const weather = play ? "erfundenes Wetter" : `Wetter geholt ${dayOf(forecast!.made) === dayOf(Date.now() / 1000) ? at(forecast!.made) : onDay(forecast!.made)}`;
+  const weather = play ? (past() ? `Wetter vom ${past()!.name}, ohne Strom` : "erfundenes Wetter") : `Wetter geholt ${dayOf(forecast!.made) === dayOf(Date.now() / 1000) ? at(forecast!.made) : onDay(forecast!.made)}`;
   const choice = (name: string, note: string, run: () => void, off = false) => make("button", { type: "button", onclick: run, disabled: off }, make("b", { textContent: name }), make("small", { textContent: note }));
   box.replaceChildren(
     make("p", { className: "way" }, make("b", { textContent: line }), ` · ${weather}`),
@@ -466,6 +473,8 @@ async function calculate() {
   if (store.points.length < 2) return show(null);
   // Eine eigene Linie braucht kein Wetter
   if (!forecast) return store.course ? show(null, "Die Vorhersage fehlt noch") : undefined;
+  // Die Route verlässt das geladene Gebiet
+  if (isPast(play) && !covers(play.box, store.points)) return void lookBack(play.day).then((ok) => ok || show(null, "Für dieses Gebiet ist das vergangene Wetter nicht geladen"));
   running = true;
   tell(trip());
   // Die eigene Linie ist sofort fertig, da flackerte es nur
@@ -577,7 +586,7 @@ async function ride() {
 }
 function download() {
   if (!plan) return;
-  const url = URL.createObjectURL(new Blob([gpx(plan, goal(), routeName() + (play ? " (erfundenes Wetter)" : ""))], { type: "application/gpx+xml" }));
+  const url = URL.createObjectURL(new Blob([gpx(plan, goal(), routeName() + (play ? (past() ? ` (Wetter vom ${past()!.name})` : " (erfundenes Wetter)") : ""))], { type: "application/gpx+xml" }));
   make("a", { href: url, download: `obrigado-${local(plan.departure).replace(/[-:]/g, "").replace("T", "-")}.gpx` }).click();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
@@ -825,7 +834,7 @@ $("compare-go").onclick = async () => {
 
 /** Namen für Schläge, GPX und Überblick */
 const named = (p: Plan | null) => p && (store.course ? { ...p, knots: store.course.points.map((k) => ({ ...k, name: k.name ?? nameAt(k) })) } : p);
-const key = () => JSON.stringify([store.settings, store.zones, store.under, forecast?.made, play]);
+const key = () => JSON.stringify([store.settings, store.zones, store.under, forecast?.made, past()?.day ?? play]);
 /** Stand während des Ziehens */
 let fluid: Plan | null = null;
 let trying: Knot[] | null = null;
@@ -1186,6 +1195,13 @@ function begin() {
   (f) => {
     if (c !== client) return;
     reach(f);
+    if (isPast(play)) {
+      $("status").textContent = `Wetter vom ${play.name} und den drei Tagen danach, ohne Strom. Keine Vorhersage.`;
+      $("status").className = "";
+      $("compare-note").textContent = `Alle 30 min, solange das geladene Wetter reicht (bis ${onDay(dataEnd)}).`;
+      glyphs.refresh();
+      return void calculate();
+    }
     if (play) {
       $("status").textContent = `Erfundenes Wetter bis ${onDay(forecastEnd)}. Nur zum Ausprobieren.`;
       $("status").className = "";
@@ -1257,30 +1273,70 @@ async function renew(asked = false) {
 setInterval(() => void renew(), 5 * 60_000);
 document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && void renew());
 
-// Erfundenes Wetter
+// Vergangenes und erfundenes Wetter
 
-function pretend(on: boolean) {
+/** Anderes Wetter einschalten, null = zurück zur Vorhersage */
+function stage(next: Stage | null) {
   settle();
+  if (isPast(play) && !isPast(next)) {
+    // Die Abfahrt aus der Vergangenheit bleibt nicht stehen
+    departure = 900 * Math.ceil(Date.now() / 900_000);
+    when.value = local(departure);
+  }
   if (store.course?.held) store.course = null;
   if (client !== real) client.close();
-  play = on ? { ...store.scenario, start: 3600 * Math.floor(Date.now() / 3_600_000), origin: store.points[0] ?? START[0] } : null;
+  play = next;
   client = play ? new Client(play) : real;
   forecast = null;
-  $("invented").hidden = !on;
+  $("invented").hidden = !next;
+  $("invented").textContent = isPast(next) ? `Wetter vom ${next.name}` : "Erfundenes Wetter";
   comparing++;
   $("departures").replaceChildren();
   $("best").hidden = true;
   $("compare-go").textContent = "Abfahrten vergleichen";
-  if (on) $("status").textContent = "Wetter wird erfunden …";
+  if (next && !isPast(next)) $("status").textContent = "Wetter wird erfunden …";
   drawPlay();
   begin();
+}
+const pretend = (on: boolean) => {
+  asking++;
+  stage(on ? { ...store.scenario, start: 3600 * Math.floor(Date.now() / 3_600_000), origin: store.points[0] ?? START[0] } : null);
+};
+
+/** Zählt die Wünsche: Nur der letzte gilt */
+let asking = 0;
+let looking = false;
+/** Wetter dieses Tags holen. Bis es da ist, bleibt alles, wie es ist. Falsch, wenn das nicht ging */
+async function lookBack(day: string): Promise<boolean> {
+  const ask = ++asking;
+  looking = true;
+  drawPlay();
+  try {
+    const p = await recall(day, store.points.length ? store.points : START);
+    if (ask !== asking) return true;
+    // Die Uhrzeit der Abfahrt bleibt, der Tag wechselt
+    if (local(departure).slice(0, 10) !== day) departure = midnight(day) + ((departure - midnight(local(departure).slice(0, 10))) % 86_400);
+    when.value = local(departure);
+    looking = false;
+    stage(p);
+    return true;
+  } catch (e) {
+    if (ask !== asking) return true;
+    toast((e as Error).message);
+    return false;
+  } finally {
+    if (ask === asking && looking) {
+      looking = false;
+      drawPlay();
+    }
+  }
 }
 
 function drawPlay() {
   const s = store.scenario;
   const apply = () => {
     keep();
-    if (play) pretend(true);
+    if (play && !isPast(play)) pretend(true);
     else drawPlay();
   };
   type Key = { [K in keyof Scenario]: Scenario[K] extends number ? K : never }[keyof Scenario];
@@ -1303,18 +1359,38 @@ function drawPlay() {
     s.current = current.value as Scenario["current"];
     apply();
   };
+  const last = latest(Date.now());
+  const day = make("input", { type: "date", min: FIRST, max: last, value: past()?.day ?? last });
+  const ago = (years: number) => {
+    const d = new Date();
+    d.setFullYear(d.getFullYear() - years);
+    return local(d.getTime() / 1000).slice(0, 10);
+  };
+  const look = () => {
+    if (!day.value || day.value < FIRST || day.value > last) return toast(`Das Archiv reicht bis ${new Date(`${last}T12:00:00`).toLocaleDateString("de-DE")}`);
+    void lookBack(day.value);
+  };
   $("play").replaceChildren(
-    make("div", { className: "row" }, play ? button("Zurück zur echten Vorhersage", () => pretend(false), { className: "main" }) : button("Erfundenes Wetter einschalten", () => pretend(true), { className: "main" }), button("Überrasch mich", () => ((store.scenario = surprise()), keep(), pretend(true)))),
-    field("Wetterlage", "", kind),
-    value(s.kind === "low" ? "Stärkster Wind, kn" : "Wind, kn", "wind", 0, 45, 1, "Polare gilt von 3 bis 35 kn"),
-    ...(s.kind === "low" ? [value("Kern zieht vorbei, sm", "offset", -300, 300, 10, "Vom Start aus; Norden positiv, Süden negativ")] : [value("aus, Grad", "from", 0, 360, 5)]),
-    ...(s.kind === "front" ? [value("Danach, kn", "windAfter", 0, 45), value("danach aus, Grad", "fromAfter", 0, 360, 5)] : []),
-    ...(s.kind === "steady" ? [] : [value("Am Start in, h", "after", -24, 72, 1, "Zieht nach Osten")]),
-    value("Böen über dem Wind, %", "gust", 0, 100, 5),
-    value("Wellen, m", "hs", 0, 6, 0.1, "Kommen aus der Windrichtung"),
-    value("Wellenperiode, s", "tp", 1.5, 15, 0.5),
-    field("Strom", "", current),
-    ...(s.current === "steady" ? [value("Strom, kn", "drift", 0, 6, 0.1), value("setzt nach, Grad", "set", 0, 360, 5)] : []),
+    ...(play ? [make("div", { className: "row" }, button("Zurück zur echten Vorhersage", () => pretend(false), { className: "main" }))] : []),
+    make("h3", { textContent: "Vergangenes Wetter" }),
+    make("p", { className: "hint", textContent: "Wie wäre der Törn an einem anderen Tag gelaufen? Wind und Wellen aus dem Archiv, ohne Strom. Braucht Internet." }),
+    field("Tag", "", day),
+    make("div", { className: "row" }, button(looking ? "Lädt …" : "Diesen Tag laden", look, { disabled: looking }), button("Heute vor einem Jahr", () => void lookBack(ago(1)), { disabled: looking })),
+    make("h3", { textContent: "Erfundenes Wetter" }),
+    make("div", { className: "row" }, ...(play && !isPast(play) ? [] : [button("Erfundenes Wetter einschalten", () => pretend(true))]), button("Überrasch mich", () => ((store.scenario = surprise()), keep(), pretend(true)))),
+    // Die Regler gehören zum erfundenen Wetter und stehen beim Rückblick nur im Weg
+    ...(past() ? [] : [
+      field("Wetterlage", "", kind),
+      value(s.kind === "low" ? "Stärkster Wind, kn" : "Wind, kn", "wind", 0, 45, 1, "Polare gilt von 3 bis 35 kn"),
+      ...(s.kind === "low" ? [value("Kern zieht vorbei, sm", "offset", -300, 300, 10, "Vom Start aus; Norden positiv, Süden negativ")] : [value("aus, Grad", "from", 0, 360, 5)]),
+      ...(s.kind === "front" ? [value("Danach, kn", "windAfter", 0, 45), value("danach aus, Grad", "fromAfter", 0, 360, 5)] : []),
+      ...(s.kind === "steady" ? [] : [value("Am Start in, h", "after", -24, 72, 1, "Zieht nach Osten")]),
+      value("Böen über dem Wind, %", "gust", 0, 100, 5),
+      value("Wellen, m", "hs", 0, 6, 0.1, "Kommen aus der Windrichtung"),
+      value("Wellenperiode, s", "tp", 1.5, 15, 0.5),
+      field("Strom", "", current),
+      ...(s.current === "steady" ? [value("Strom, kn", "drift", 0, 6, 0.1), value("setzt nach, Grad", "set", 0, 360, 5)] : []),
+    ]),
   );
 }
 drawPlay();

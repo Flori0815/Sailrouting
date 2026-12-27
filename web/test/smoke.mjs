@@ -154,10 +154,33 @@ async function desktop() {
   await page.waitForFunction(() => !document.querySelector("#gauges").textContent.includes("090° 14 kn") && document.querySelector("#result").textContent.includes("Ankunft"), null, { timeout: 30_000 });
   await page.locator("#invent").scrollIntoViewIfNeeded();
   await picture(page, "erfunden");
+  // Vergangenes Wetter: das Archiv ist hier nachgestellt, Südwind 16 kn
+  await page.route(/open-meteo\.com/, (r) => {
+    const q = new URL(r.request().url()).searchParams;
+    const [from, to] = ["start_date", "end_date"].map((k) => Date.parse(q.get(k)) / 1000);
+    const time = Array.from({ length: (to - from) / 3600 + 24 }, (_, i) => from + 3600 * i);
+    const flat = (v) => time.map(() => v);
+    const values = { wind_speed_10m: 8.25, wind_direction_10m: 180, wind_gusts_10m: 10, wave_height: 0.5, wave_period: 3, wave_direction: 180 };
+    const hourly = { time, ...Object.fromEntries(q.get("hourly").split(",").map((k) => [k, flat(values[k])])) };
+    return r.fulfill({ json: q.get("latitude").split(",").map(() => ({ hourly })), headers: { "access-control-allow-origin": "*" } });
+  });
+  await page.getByLabel("Tag", { exact: true }).fill("2024-07-12");
+  await page.click("text=Diesen Tag laden");
+  await settled("180° 16 kn");
+  assert.equal(await page.textContent("#invented"), "Wetter vom 12. Juli 2024");
+  assert.match(await page.inputValue("#departure"), /^2024-07-12T/);
+  assert.match(await page.textContent("#way"), /ohne Strom/);
+  await page.locator("#invent").scrollIntoViewIfNeeded();
+  await picture(page, "vergangen");
+  // Anderer Tag über die Abfahrt
+  await page.fill("#departure", "2024-08-01T09:00");
+  await page.locator("#departure").blur();
+  await page.waitForFunction(() => document.querySelector("#invented").textContent.includes("1. August 2024") && document.querySelector("#result").textContent.includes("Ankunft"), null, { timeout: 30_000 });
   // Ohne Expertenmodus bleibt nichts an, was man dann nicht mehr abschalten könnte
   await page.locator("#mode label").click();
   await page.waitForFunction(() => !document.querySelector("#status").textContent && document.querySelector("#result").textContent.includes("Ankunft"), null, { timeout: 30_000 });
   assert.equal(await page.locator("#invented").isVisible(), false);
+  assert.ok(new Date(await page.inputValue("#departure")) > Date.now() - 3600_000, "Abfahrt bleibt in der Vergangenheit");
   assert.match(await page.textContent("#result .custom"), /einer Sperrfläche/);
   assert.deepEqual(errors, []);
   await context.close();

@@ -41,7 +41,11 @@ Für jeden Schritt zählt der Wind über dem Wasser, also mit Strom, und die Wel
 
 „Wann ablegen?“ rechnet alle 30 min eine Abfahrt, auf bis zu vier Kernen, solange Wind, Wellen und Strom bis zur Ankunft vorliegen. Meist endet das mit dem Strom nach knapp 3 Tagen.
 
-„Wetter erfinden, zum Üben“ ersetzt Wind und Wellen durch gleichmäßigen Wind, eine Front oder ein Tief (`web/src/weather.ts`). Die Formen sind frei gewählt, nur zum Ausprobieren. Solche Routen lassen sich nicht an den Plotter geben, und nach dem Neuladen gilt wieder die Vorhersage.
+Unter „Anderes Wetter“ (Expertenmodus) gibt es statt der Vorhersage vergangenes oder erfundenes.
+
+**Vergangen** (`web/src/past.ts`): Tag wählen, dann rechnet alles mit Wind und Wellen dieses Tags und der drei danach. Ein anderer Tag im Feld „Ablegen“ lädt nach. Die Daten holt der Browser vom Archiv [Open-Meteo](https://open-meteo.com/) (CC BY 4.0, frei für nicht gewerbliche Nutzung), nur für das Gebiet der Route und nur auf Wunsch. Dabei gehen Route-Umgebung und Datum dorthin, sonst nichts. Wind: ECMWF IFS mit 9 km ab 2017, davor ERA5 mit 25 km. Wellen: Modelle der Wetterdienste ab 2022, davor ERA5 mit 50 km. **Strom fehlt**, den gibt es im Archiv für vergangene Jahre nicht; in Elbe und Nordsee stimmen die Zeiten deshalb nicht.
+
+**Erfunden** ersetzt Wind und Wellen durch gleichmäßigen Wind, eine Front oder ein Tief (`web/src/weather.ts`). Die Formen sind frei gewählt, nur zum Ausprobieren. Solche Routen lassen sich nicht an den Plotter geben, und nach dem Neuladen gilt wieder die Vorhersage.
 
 `router/tests/` vergleicht mit bekannten Lösungen: gleichmäßiger Wind mit und ohne Strom (höchstens 2 % neben der exakten Zeit), kürzester Weg um eine Mauer, Kreuz in einer Rinne, Winddreher, eine Lücke von 0,1 sm, später ablegen heißt nie früher ankommen. Die Polare muss dasselbe liefern wie `polar.js` aus SailSim.
 

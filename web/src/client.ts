@@ -1,4 +1,4 @@
-import type { Play } from "./weather.ts";
+import type { Stage } from "./weather.ts";
 import type { Answer, ForecastIndex, Job, Plan, Request, Target, TargetWind } from "./types.ts";
 
 /** Gespräch mit dem Rechenfaden; eine Anfrage nach der anderen */
@@ -9,8 +9,8 @@ export class Client {
   private broken: Error | null = null;
   ready: Promise<ForecastIndex>;
 
-  /** Mit `play` rechnet er mit erfundenem Wetter statt der Vorhersage */
-  constructor(play: Play | null = null) {
+  /** Mit `play` rechnet er mit erfundenem oder vergangenem Wetter statt der Vorhersage */
+  constructor(play: Stage | null = null) {
     const { worker, ready } = this.start(play);
     this.worker = worker;
     this.ready = ready;
@@ -20,7 +20,7 @@ export class Client {
     });
   }
 
-  private start(play: Play | null) {
+  private start(play: Stage | null) {
     const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
     worker.postMessage(play);
     const ready = new Promise<ForecastIndex>((resolve, reject) => {
