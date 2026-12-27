@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { bearing, departures, duration, gpx, legs, moment, oneOff, SAILS } from "../src/plan.ts";
 import { flatten, invent, SCENARIO, windAt } from "../src/weather.ts";
+import { around, covers, mesh, pack } from "../src/past.ts";
 import { readFileSync } from "node:fs";
 import { simLink } from "../src/sim.ts";
 import { places, run, stamp } from "../src/pilot.ts";
@@ -98,6 +99,34 @@ test("Erfundenes Wetter im Rasterformat", () => {
   const sea = { meta: { ...w.meta, cols: 2, rows: 1, hours: [0, 1], scale: [-0.025, -0.025], delta: true }, data: Uint8Array.from([5, 0x80, 1, 0, 5, 0x80, 1, 0]) };
   const flat = flatten({ ...play, current: "steady", drift: 1, set: 180 }, sea);
   assert.deepEqual([...flat.data], [0, 0x80, 0, 0x80, 256 - 21, 0x80, 256 - 21, 0x80]);
+});
+
+// Vergangenes Wetter
+
+test("Vergangenes Wetter: Raster um die Route, sparsam und nah genug", () => {
+  const box = around([{ lat: 54.4, lon: 10.2 }, { lat: 54.9, lon: 12.1 }]);
+  const m = mesh(box);
+  assert.ok(m.cols * m.rows <= 180 && m.cols * m.rows > 80, `${m.cols} × ${m.rows}`);
+  assert.ok(Math.abs(m.west + m.dlon * (m.cols - 1) - box[2]) < 1e-9 && Math.abs(m.south + m.dlat * (m.rows - 1) - box[3]) < 1e-9);
+  assert.ok(covers(box, [{ lat: 54.6, lon: 11 }]) && !covers(box, [{ lat: 57, lon: 11 }]));
+  // Auch über die ganze Nordsee bleibt es bei wenigen Orten
+  const wide = mesh(around([{ lat: 52.6, lon: 3.5 }, { lat: 57, lon: 15 }]));
+  assert.ok(wide.cols * wide.rows <= 180);
+});
+test("Vergangenes Wetter: Richtung, Böen und Lücken", () => {
+  const time = [0, 3600];
+  const wind = { hourly: { time, wind_speed_10m: [10, 10], wind_direction_10m: [270, 0], wind_gusts_10m: [15, 4] } };
+  const sea = { hourly: { time, wave_height: [1, null], wave_period: [4, null], wave_direction: [180, null] } };
+  const none = { hourly: { time, wave_height: [null, null], wave_period: [null, null], wave_direction: [null, null] } };
+  const { wind_near: w, waves_near: v } = pack({ west: 10, south: 54, dlon: 1, dlat: 1, cols: 2, rows: 2 }, [wind, wind, wind, wind], [sea, none, sea, sea]);
+  // Westwind bewegt die Luft nach Osten, Nordwind nach Süden; Skala −0,25
+  assert.deepEqual([w.data[0], w.data[8], w.data[16]], [40, 0, 60]);
+  // Böe unter dem Wind: dann gilt der Wind
+  assert.deepEqual([w.data[4] & 0xff, w.data[12], w.data[20]].map((x) => (x > 127 ? x - 256 : x)), [0, -40, 40]);
+  assert.deepEqual([v.data[0], v.data[8], v.data[16]], [20, 40, 120]);
+  // Land übernimmt den Nachbarn, eine Lücke in der Zeit bleibt
+  assert.deepEqual([v.data[1], v.data[4]], [20, 255]);
+  assert.throws(() => pack({ west: 10, south: 54, dlon: 1, dlat: 1, cols: 1, rows: 1 }, [wind], [none]), /nichts/);
 });
 
 // Törnvorbereitung
@@ -202,6 +231,11 @@ test("Altes und erfundenes Wetter fällt auf", () => {
   assert.equal(state({ now: summer + 8 * H }), "old");
   assert.equal(state({ now: summer + 30 * H }), "bad");
   assert.equal(state({ invented: true }), "bad");
+  const past = origins({ ...known, invented: true, past: "12. Juli 2024" });
+  assert.match(past[0].now, /12\. Juli 2024, keine Vorhersage/);
+  assert.equal(past.find((o) => o.id === "current").maker, "Fehlt");
+  assert.equal(digest(past, false)[0].text, "von damals");
+  assert.equal(digest(origins({ ...known, invented: true }), false)[0].text, "erfunden");
   assert.match(origins({ ...known, system: { ...system, status: { forecast: { ...system.status.forecast, error: "Kein Internet" } } } })[0].now, /Kein Internet/);
 });
 

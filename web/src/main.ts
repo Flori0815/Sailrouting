@@ -117,6 +117,7 @@ const freshness: ReturnType<typeof startFreshness> | null = startFreshness(() =>
     sensors: live?.sensors() ?? null,
     forecast: t.forecast,
     invented: t.invented,
+    past: t.past,
     depths,
     sync: board ? { on: !!system?.synced, good: s?.good ?? null, error: s?.error ?? null } : { on: access() !== null, ...synced },
   };

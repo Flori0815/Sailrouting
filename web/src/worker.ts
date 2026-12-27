@@ -1,6 +1,6 @@
 import init, { Router } from "./pkg/router.js";
 import { needed } from "./detail.ts";
-import { flatten, invent, type Layer, type Play } from "./weather.ts";
+import { flatten, invent, isPast, type Layer, type Stage } from "./weather.ts";
 import type { Answer, ForecastIndex, Grid, Job } from "./types.ts";
 
 const base = new URL("../", self.location.href);
@@ -23,10 +23,11 @@ async function unzip(path: string): Promise<Uint8Array> {
 
 const text = async (path: string) => new TextDecoder().decode(await load(path));
 
-/** Raster in den Router geben; bei erfundenem Strom bleibt davon nur, wo Wasser ist */
-async function add(router: Router, name: string, grid: Grid, play: Play | null): Promise<Grid> {
+/** Raster in den Router geben; bei erfundenem Strom bleibt davon nur, wo Wasser ist. Vergangenen Strom gibt es nicht */
+async function add(router: Router, name: string, grid: Grid, play: Stage | null): Promise<Grid> {
   let layer: Layer = { meta: grid, data: await unzip(`forecast/${name}.bin.gz`) };
-  if (play && play.current !== "forecast") layer = flatten(play, layer);
+  if (isPast(play)) layer = flatten({ current: "none", drift: 0, set: 0, start: play.start - 86_400 }, layer);
+  else if (play && play.current !== "forecast") layer = flatten(play, layer);
   router.add(name, JSON.stringify(layer.meta), layer.data);
   return layer.meta;
 }
@@ -35,11 +36,11 @@ async function add(router: Router, name: string, grid: Grid, play: Play | null):
 let open: Record<string, Grid> = {};
 let detail: (names: string[]) => Promise<void> = async () => {};
 
-async function start(play: Play | null): Promise<Router> {
+async function start(play: Stage | null): Promise<Router> {
   const [, polar, meta, chart, index] = await Promise.all([init(), text("data/polar.json"), text("data/chart.json"), unzip("data/chart.bin.gz"), text("forecast/index.json")]);
   const router = new Router(polar, meta, chart);
   const forecast: ForecastIndex = JSON.parse(index);
-  const made: Record<string, Layer> = play ? invent(play) : {};
+  const made: Record<string, Layer> = isPast(play) ? play.layers : play ? invent(play) : {};
   if (play) forecast.grids = Object.fromEntries(Object.entries(forecast.grids).filter(([name]) => name.startsWith("current")));
   await Promise.all(
     Object.entries(forecast.grids)
@@ -68,9 +69,9 @@ async function start(play: Play | null): Promise<Router> {
 // Die erste Nachricht sagt, mit welchem Wetter
 let router: Promise<Router> | null = null;
 
-self.onmessage = async ({ data }: MessageEvent<Job | Play | null>) => {
+self.onmessage = async ({ data }: MessageEvent<Job | Stage | null>) => {
   if (!router) {
-    router = start(data as Play | null);
+    router = start(data as Stage | null);
     router.catch((e) => answer({ kind: "failed", error: String(e?.message ?? e) }));
     return;
   }

@@ -47,6 +47,8 @@ function clock(input: HTMLInputElement) {
   let time = new Date(input.value).getTime() / 1000;
   if (!Number.isFinite(time)) time = step * Math.ceil(Date.now() / 1000 / step);
   const day = (t: number) => local(t).slice(0, 10);
+  // Rückblick auf vergangenes Wetter: Tage ab dem gewählten statt ab heute
+  const back = day(time) < day(Date.now() / 1000) ? time : null;
   const big = make("strong");
   const days = make("div", { className: "choices" });
   const set = (t: number) => {
@@ -55,10 +57,10 @@ function clock(input: HTMLInputElement) {
   };
   const draw = () => {
     big.textContent = at(time);
-    const today = Date.now() / 1000;
+    const first = back ?? Date.now() / 1000;
     // Mittags gezählt, damit die Zeitumstellung keinen Tag verschluckt
-    const noon = new Date(`${day(today)}T12:00`).getTime() / 1000;
-    days.replaceChildren(...Array.from({ length: 6 }, (_, i) => noon + i * 86_400).map((t, i) => button(i === 0 ? "Heute" : i === 1 ? "Morgen" : nameOfDay.format(t * 1000), () => set(new Date(`${day(t)}T${local(time).slice(11)}`).getTime() / 1000), { ariaPressed: String(day(t) === day(time)) })));
+    const noon = new Date(`${day(first)}T12:00`).getTime() / 1000;
+    days.replaceChildren(...Array.from({ length: 6 }, (_, i) => noon + i * 86_400).map((t, i) => button(back === null && i < 2 ? ["Heute", "Morgen"][i] : nameOfDay.format(t * 1000), () => set(new Date(`${day(t)}T${local(time).slice(11)}`).getTime() / 1000), { ariaPressed: String(day(t) === day(time)) })));
   };
   const by = (name: string, s: number) => hold(button(name, () => {}), () => set(time + s));
   draw();
@@ -66,9 +68,37 @@ function clock(input: HTMLInputElement) {
     caption(input),
     days,
     make("div", { className: "clock" }, by("−3 h", -10_800), by("−30 min", -1800), big, by("+30 min", 1800), by("+3 h", 10_800)),
-    make("div", { className: "row" }, button("Jetzt", () => set(step * Math.ceil(Date.now() / 1000 / step))), button("Übernehmen", () => {
+    make("div", { className: "row" }, ...(back === null ? [button("Jetzt", () => set(step * Math.ceil(Date.now() / 1000 / step)))] : []), button("Übernehmen", () => {
       box.close();
       input.value = local(time);
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    }, { className: "main" })),
+  );
+}
+
+/** Ein Tag aus vielen Jahren: Jahr, Monat und Tag in Schritten */
+function calendar(input: HTMLInputElement) {
+  const iso = (d: Date) => d.toISOString().slice(0, 10);
+  let day = input.value || input.max;
+  const big = make("strong");
+  const draw = () => (big.textContent = new Date(`${day}T12:00:00Z`).toLocaleDateString("de-DE", { day: "numeric", month: "long", year: "numeric" }));
+  const by = (name: string, years: number, months: number, days: number) =>
+    hold(button(name, () => {}), () => {
+      const [y, m, d] = day.split("-").map(Number);
+      // Der 31. wird im kürzeren Monat zum letzten
+      const end = new Date(Date.UTC(y + years, m + months, 0)).getUTCDate();
+      const next = iso(new Date(Date.UTC(y + years, m - 1 + months, Math.min(d, end) + days, 12)));
+      day = next < input.min ? input.min : next > input.max ? input.max : next;
+      draw();
+    });
+  draw();
+  const box = sheet(
+    caption(input),
+    make("div", { className: "clock" }, big),
+    ...([["Jahr", 1, 0, 0], ["Monat", 0, 1, 0], ["Tag", 0, 0, 1]] as const).map(([name, y, m, d]) => make("div", { className: "clock" }, by(`− ${name}`, -y, -m, -d), by(`+ ${name}`, y, m, d))),
+    make("div", { className: "row" }, button("Übernehmen", () => {
+      box.close();
+      input.value = day;
       input.dispatchEvent(new Event("change", { bubbles: true }));
     }, { className: "main" })),
   );
@@ -126,12 +156,13 @@ export function startTouch() {
   addEventListener("touchstart", on, { passive: true, once: true });
 
   // Statt der Fenster des Browsers. Am Pi auch mit der Maus: Mancher Bildschirm meldet sich dort als eine
-  const special = (e: Event) => (e.target as Element).closest?.<HTMLSelectElement | HTMLInputElement>("select, input[type=datetime-local]");
+  const special = (e: Event) => (e.target as Element).closest?.<HTMLSelectElement | HTMLInputElement>("select, input[type=datetime-local], input[type=date]");
   const open = (e: Event) => {
     const f = special(e);
     if (!f || f.disabled) return;
     e.preventDefault();
     if (f instanceof HTMLSelectElement) choose(f);
+    else if (f.type === "date") calendar(f);
     else clock(f);
   };
   let from = [0, 0];

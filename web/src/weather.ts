@@ -1,4 +1,5 @@
 /** Erfundenes Wetter zum Ausprobieren. Alle Formen und Zahlen hier sind frei gewählt, keine Messung steckt dahinter. */
+import type { Past } from "./past.ts";
 import type { Grid, Pos } from "./types.ts";
 
 export interface Scenario {
@@ -26,6 +27,10 @@ export interface Play extends Scenario {
   start: number;
   origin: Pos;
 }
+
+/** Was statt der Vorhersage gilt: erfunden oder vergangen */
+export type Stage = Play | Past;
+export const isPast = (s: Stage | null): s is Past => s?.kind === "past";
 
 export const SCENARIO: Scenario = { kind: "steady", wind: 14, from: 270, windAfter: 22, fromAfter: 310, after: 6, offset: 80, gust: 25, hs: 0.8, tp: 4, current: "forecast", drift: 1, set: 90 };
 /** Vorschläge je Art */
@@ -92,7 +97,7 @@ export function invent(s: Play): Record<"wind_near" | "waves_near", Layer> {
 }
 
 /** Überall derselbe Strom. Aus der Vorhersage bleibt, wo Wasser ist: Das braucht der Router außerhalb der Seekarten */
-export function flatten(s: Play, { meta, data }: Layer): Layer {
+export function flatten(s: Pick<Play, "current" | "drift" | "set" | "start">, { meta, data }: Layer): Layer {
   const cells = meta.cols * meta.rows;
   const drift = s.current === "none" ? 0 : s.drift;
   const out = new Uint8Array(cells * 4);
@@ -101,7 +106,7 @@ export function flatten(s: Play, { meta, data }: Layer): Layer {
     // Die erste Stunde steht auch bei Differenzen im Klartext
     for (let c = 0; c < cells; c++) out[2 * k * cells + c] = out[(2 * k + 1) * cells + c] = data[c] === 0x80 ? 0x80 : v;
   });
-  return { meta: { ...meta, start: s.start, hours: [0, HOURS], delta: false }, data: out };
+  return { meta: { ...meta, start: s.start, hours: [0, 2 * HOURS], delta: false }, data: out };
 }
 
 /** Etwas zum Überraschenlassen, in Grenzen, die der Router noch segelt */

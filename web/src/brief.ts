@@ -153,7 +153,7 @@ export function startBrief(host: Host) {
 
   function report(t: Trip, r: ReturnType<typeof along>) {
     const texts = t.forecast?.reports ?? {};
-    if (t.invented) return card("Seewetterbericht", {}, make("p", { textContent: "Zum erfundenen Wetter gibt es keinen Bericht." }));
+    if (t.invented) return card("Seewetterbericht", {}, make("p", { textContent: t.past ? "Zu vergangenem Wetter gibt es hier keinen Bericht." : "Zum erfundenen Wetter gibt es keinen Bericht." }));
     if (!texts.coast && !texts.sea && !texts.warning) return card("Seewetterbericht", {}, make("p", {}, "Fehlt gerade. Der Deutsche Wetterdienst sendet ihn auch über Funk und NAVTEX."));
     const show = (p: Passage) => make("div", { className: "passage" }, make("b", { textContent: [p.area, p.when].filter(Boolean).join(", ") }), make("p", { textContent: p.text }));
     const issued = (k: "warning" | "coast" | "sea") => (texts[k] ? onDay(texts[k].issued) : "fehlt");
@@ -252,7 +252,7 @@ export function startBrief(host: Host) {
     const p = t.plan;
     const r = along(t.invented ? {} : (t.forecast?.reports ?? {}), p.samples.map((s) => s.pos));
     box.replaceChildren(
-      ...(t.invented ? [make("p", { className: "banner", textContent: "Erfundenes Wetter, nur zum Üben" })] : []),
+      ...(t.invented ? [make("p", { className: "banner", textContent: t.past ? `Wetter vom ${t.past}, ohne Strom. Keine Vorhersage` : "Erfundenes Wetter, nur zum Üben" })] : []),
       headline(t, p, r.warnings.length),
       figures(p, t),
       make("div", { className: "cards-grid" }, chart(t, p), scaleCard(rated(t)), report(t, r), host.levels.box, host.pages, todo(t), light(p), harbours(t, p), ...(expert() ? [sources()] : []), table(t)),
