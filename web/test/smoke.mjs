@@ -230,6 +230,14 @@ async function shaped() {
   await page.mouse.move(x, y + 12, { steps: 3 });
   await page.mouse.move(x, y + 45, { steps: 8 });
   await page.waitForFunction(() => /Ankunft .* zum Wetterweg|Führt über/.test(document.querySelector("#shape p").textContent), null, { timeout: 10_000 });
+  // Wo der Wetterweg läuft, entscheidet das Wetter. Liegt südlich davon Flach, geht es nach Norden
+  let pull = 45;
+  const shallow = () => /Führt über/.test(document.querySelector("#shape p").textContent);
+  if (await page.evaluate(shallow)) {
+    pull = -45;
+    await page.mouse.move(x, y + pull, { steps: 8 });
+    await page.waitForFunction(() => /Ankunft .* zum Wetterweg/.test(document.querySelector("#shape p").textContent), null, { timeout: 10_000 });
+  }
   assert.equal((await memory(page)).course, null, "Beim Ziehen gilt noch nichts");
   await picture(page, "anpassen-ziehen");
   await page.mouse.up();
@@ -241,9 +249,9 @@ async function shaped() {
   assert.match(await page.textContent("#course .facts"), /^\+.*, \+.* sm zum Wetterweg$/);
 
   // Escape bricht ein Ziehen ab, danach ist alles wie vorher
-  await page.mouse.move(x, y + 45);
+  await page.mouse.move(x, y + pull);
   await page.mouse.down();
-  await page.mouse.move(x, y + 100, { steps: 5 });
+  await page.mouse.move(x, y + 2 * pull, { steps: 5 });
   await page.keyboard.press("Escape");
   await page.mouse.up();
   assert.deepEqual((await memory(page)).course, first.course);
@@ -255,7 +263,7 @@ async function shaped() {
   await page.waitForFunction((t) => document.querySelector("#result strong")?.textContent === t, longer);
 
   // Punkt antippen und als Ort merken: Der Name steht dann überall
-  await page.mouse.click(x, y + 45);
+  await page.mouse.click(x, y + pull);
   await page.click(".menu >> text=Ort merken");
   await page.fill(".menu input", "Tonne <5>");
   await picture(page, "anpassen-punkt");
