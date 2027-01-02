@@ -223,21 +223,25 @@ async function shaped() {
   const total = () => page.textContent("#result strong");
   const weather = await total();
   await page.click("#result >> text=Route anpassen");
-  const [x, y] = await online(page);
   await picture(page, "anpassen");
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.move(x, y + 12, { steps: 3 });
-  await page.mouse.move(x, y + 45, { steps: 8 });
-  await page.waitForFunction(() => /Ankunft .* zum Wetterweg|Führt über/.test(document.querySelector("#shape p").textContent), null, { timeout: 10_000 });
-  // Wo der Wetterweg läuft, entscheidet das Wetter. Liegt südlich davon Flach, geht es nach Norden
-  let pull = 45;
-  const shallow = () => /Führt über/.test(document.querySelector("#shape p").textContent);
-  if (await page.evaluate(shallow)) {
-    pull = -45;
-    await page.mouse.move(x, y + pull, { steps: 8 });
-    await page.waitForFunction(() => /Ankunft .* zum Wetterweg/.test(document.querySelector("#shape p").textContent), null, { timeout: 10_000 });
-  }
+  // Wo der Wetterweg läuft, entscheidet das Wetter. Gezogen wird dorthin, wo neben ihm tiefes Wasser liegt
+  const deep = async () => {
+    for (const from of [0.35, 0.45, 0.55, 0.65]) {
+      const [x, y] = await online(page, from);
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      for (const pull of [45, -45, 30, -30]) {
+        await page.mouse.move(x, y + pull / 3, { steps: 3 });
+        await page.mouse.move(x, y + pull, { steps: 8 });
+        const clear = page.waitForFunction(() => /Ankunft .* zum Wetterweg/.test(document.querySelector("#shape p").textContent), null, { timeout: 4_000 });
+        if (await clear.then(() => true, () => false)) return [x, y, pull];
+      }
+      await page.keyboard.press("Escape");
+      await page.mouse.up();
+    }
+    assert.fail("Nirgends tiefes Wasser neben dem Wetterweg");
+  };
+  const [x, y, pull] = await deep();
   assert.equal((await memory(page)).course, null, "Beim Ziehen gilt noch nichts");
   await picture(page, "anpassen-ziehen");
   await page.mouse.up();
