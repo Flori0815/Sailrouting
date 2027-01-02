@@ -310,7 +310,10 @@ def levels():
             g["tides"] = tides
         if "cm" in g or tides:
             gauges.append(g)
-            texts[p["area"]] = re.sub(r"\s+", " ", re.sub(r"<[^>]*>", "", p["forecast_text"]["de"])).strip()
+            # Einzelne Pegel kommen ohne Text. Der Wortlaut gilt für das ganze Gebiet, ein anderer bringt ihn mit
+            text = (p.get("forecast_text") or {}).get("de")
+            if text:
+                texts[p["area"]] = re.sub(r"\s+", " ", re.sub(r"<[^>]*>", "", text)).strip()
     if len(gauges) < 20:
         raise ValueError(f"nur {len(gauges)} Pegel")
     print(f"Wasserstand: {len(gauges)} Pegel", flush=True)
